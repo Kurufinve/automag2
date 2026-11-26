@@ -1,5 +1,14 @@
 # Automag 2 — dense agent reference
 
+Lineage (keep it straight in docs and commits): `michelegalasso/automag` is the
+upstream original (four stages, FireWorks + MongoDB, VASP only, untouched since
+2023); `Kurufinve/automag` is the fork in which `4_mae` and the current stage
+scripts were written, and it is the direct parent of this repository;
+`Kurufinve/automag2` (branch `master`) descends from that fork's
+`deepseek_1017_refactoring` branch.  `README.md` §"Which repository is which"
+holds the user-facing comparison — update it whenever a claim about the three
+repositories changes.
+
 Read §0 + routing, then only the section you need. Code is the source of truth.
 History of the last big refactor (decisions, bugs already fixed, verified/not verified
 state, git status): `docs/SESSION_HANDOFF.md` — consult it before reworking anything.

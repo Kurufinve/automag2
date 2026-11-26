@@ -10,8 +10,12 @@ what has to run next, starts the calculations itself (in-process, as separate
 processes, or through a batch scheduler on this or another machine), stores the
 progress in SQLite, and can be stopped and resumed at any point.
 
-> **Automag 2** is the successor of [Automag](https://github.com/michelegalasso/automag)
-> (same history, continued in [Kurufinve/automag2](https://github.com/Kurufinve/automag2)).
+> **Automag 2** continues [Kurufinve/automag](https://github.com/Kurufinve/automag),
+> the fork of the original [michelegalasso/automag](https://github.com/michelegalasso/automag)
+> in which the MAE stage and the current stage scripts were written.  The fork
+> stays as the parent of this work; development continues in
+> [Kurufinve/automag2](https://github.com/Kurufinve/automag2).  See
+> [Which repository is which](#which-repository-is-which).
 > The *names inside the code* keep the old prefix on purpose: `run_automag.py`,
 > `input_automag.py`, `automag_state.sqlite`, the `AUTOMAG_*` environment
 > variables, the `automag` conda environment and the `dist/run_automag` bundle.
@@ -66,31 +70,50 @@ structure ──► conv_tests ──► coll ──► relax ──► monte_ca
 Installation and the optional single-file build: **[docs/INSTALL.md](docs/INSTALL.md)**.
 Developer/agent reference: **[docs/AGENT_GUIDE.md](docs/AGENT_GUIDE.md)**.
 
-## How Automag 2 differs from the original Automag
+## Which repository is which
 
-Automag 2 continues [michelegalasso/automag](https://github.com/michelegalasso/automag):
-the same four calculation stages, the same `CalcFold` layout and result file
-names, the same physics.  What changed is how the work is driven.
+Three repositories carry the name "automag"; they are generations of one line,
+not three independent programs.
 
-| | original Automag (28 files) | Automag 2 (261 files) |
+| | [michelegalasso/automag](https://github.com/michelegalasso/automag) — upstream original | [Kurufinve/automag](https://github.com/Kurufinve/automag) — fork, the direct parent | [Kurufinve/automag2](https://github.com/Kurufinve/automag2) — this repository |
+| --- | --- | --- | --- |
+| what it is | the published software (GPL-3.0), last commit 2023-02-06 | a fork of it that kept being developed: the MAE stage and the current stage scripts were written here (last commit on `master` 2026-10-30) | the continuation of the fork's development branch, published as its own project |
+| stages | `0_conv_tests`, `1_lin_response`, `2_coll`, `3_monte_carlo` | the same four **+ `4_mae`** | the same five **+ `2_relax`**; `4_mae` gained parameter sweeps |
+| tracked files | 28 | 64 | 261 |
+| configuration | one hand-edited `input.py` per stage | `input_template.py` per stage plus example project directories | one `input_automag.{py,yaml,json}` for the whole run, per-instance overrides |
+| how work is driven | FireWorks + MongoDB, `qlaunch -r rapidfire` | the same | built-in scheduler (`pipeline/`), SQLite state, `--wait`/`--daemon`/`--once`/`--status`; FireWorks still selectable |
+| calculators | VASP only | VASP for the DFT stages, an ESpinS writer next to VAMPIRE | registry: VASP, Quantum ESPRESSO, FHI-aims, Prophet, any ASE calculator |
+| resuming an interrupted run | by hand | by hand | automatic, per step and per calculation |
+| tests, docs, examples, binaries | none | `AGENTS.md` | `tools/*test*` (no DFT needed), `docs/`, 19 example projects, self-contained builds |
+| status | untouched since 2023 | kept as the parent; its `deepseek_1017_refactoring` branch is an ancestor of `automag2/master` | active |
+
+An existing project keeps working: the stage directories, the `CalcFold` result
+names and the per-stage `input.py` files are the same in all three, so results
+written by any of them are readable by the others.
+
+## What Automag 2 changes
+
+Compared with the fork it grew out of:
+
+| | fork `Kurufinve/automag` (64 files) | Automag 2 (261 files) |
 | --- | --- | --- |
-| stages | `0_conv_tests`, `1_lin_response`, `2_coll`, `3_monte_carlo` | **+ `2_relax`** (re-relaxation of the ground state) and **+ `4_mae`** (MAE θ/φ scan, easy/hard axis, K1/K2, convergence study) |
-| configuration | a hand-edited `input.py` inside each stage directory | **one `input_automag.{py,yaml,json}`** for the whole run, per-instance overrides, several calculators in one pipeline |
+| stages | the four stages + `4_mae` | **+ `2_relax`** (re-relaxation of the ground state); `4_mae` gained a θ/φ scan summary, easy/hard axis, K1/K2 and convergence sweeps |
+| configuration | `input_template.py` per stage, copied into example project directories | **one `input_automag.{py,yaml,json}`** for the whole run, per-instance overrides, several calculators in one pipeline |
 | orchestration | FireWorks + MongoDB: `1_submit.py`, then `qlaunch -r rapidfire`, then `2_plot_results.py` | **built-in scheduler** (`pipeline/`): state in `automag_state.sqlite`, `--wait` / `--daemon` / `--once` / `--status` / `--report`; FireWorks still available (`use_fireworks`) |
 | resuming | re-run the same `*_submit.py` by hand | every step and every started job is recorded: an interrupted run continues where it stopped, and a changed setting re-runs **only the affected steps** |
 | where a job runs | wherever `qlaunch` submits it | per step: **in this process, as a separate process, as a local SLURM/PBS job, or on a remote machine** over ssh (also through its scheduler) |
 | parallelism | `qlaunch -m N` over the FireWorks queue | `max_parallel` per stage; dependencies respected (`z → θ/φ → MAE_curve` in `4_mae`, `coll → monte_carlo` elsewhere) |
-| calculators | VASP only (`ase/run_vasp.py`, `VASP_SCRIPT`) | registry in `calculators/`: **VASP, Quantum ESPRESSO, FHI-aims, Prophet (`prophet_spin`), any ASE calculator**; a stage may read the `2_coll` results of a different calculator |
+| calculators | VASP only (`ase/run_vasp.py`, `VASP_SCRIPT`); an ESpinS writer next to VAMPIRE | registry in `calculators/`: **VASP, Quantum ESPRESSO, FHI-aims, Prophet (`prophet_spin`), any ASE calculator**; a stage may read the `2_coll` results of a different calculator |
 | DFT-free runs | — | **Prophet-V1-Mag checkpoints** in `models/`; a directory with nothing but a structure file gets a working plan |
 | convergence | ENCUT / k-mesh / SIGMA tests | the same, plus a **parameter sweep in `4_mae`** (`"encut": [400, 500, 600]`) with a convergence summary |
 | deployment | clone + venv + FireWorks + enumlib + VAMPIRE on `PATH` | the same, **or a self-contained binary** (5.7 GB with CUDA torch, 834 MB CPU, 359 MB without torch) |
-| tests and docs | none | `tools/*test*` pass without DFT or a cluster; `docs/AGENT_GUIDE.md`, `docs/INSTALL.md`, **19 example projects** (13 directories; three keep `py/`, `yaml/`, `json/` variants) |
+| tests and docs | `AGENTS.md` and the stage templates only | `tools/*test*` pass without DFT or a cluster; `docs/AGENT_GUIDE.md`, `docs/INSTALL.md`, **19 example projects** (13 directories; three keep `py/`, `yaml/`, `json/` variants) |
 
-What did **not** change: the stage directory names, the `CalcFold` result names
-and formats, the per-stage `input.py` files (still read), the `AUTOMAG_*`
-environment variables, and the VASP / enumlib / VAMPIRE data flow.  An existing
-Automag project keeps its results, and `run_automag.py --dry-run` shows what
-Automag 2 would do with it before anything is executed.
+What did **not** change across all three repositories: the stage directory names,
+the `CalcFold` result names and formats, the per-stage `input.py` files (still
+read), the `AUTOMAG_*` environment variables, and the VASP / enumlib / VAMPIRE
+data flow.  An existing project keeps its results, and `run_automag.py --dry-run`
+shows what Automag 2 would do with it before anything is executed.
 
 ## Installation
 
