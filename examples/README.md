@@ -1,4 +1,4 @@
-# Automag examples
+# Automag 2 examples
 
 Self-contained examples for running the pipeline in the automatic mode.  Each
 directory contains:
@@ -172,9 +172,9 @@ Extra arguments are passed through to the pipeline:
 | FHI-aims → VASP | `mixed_fhi_aims_vasp/` | `coll(aims)`, `mc(aims)`, `mae(vasp, coll=aims)` |
 | QE → VASP | `mixed_qe_vasp/` | `coll(qe)`, `mc(qe)`, `mc(vasp, coll=qe)`, `mae(vasp, coll=qe)` |
 | Prophet-V1-Mag (no DFT) | `prophet/` | `coll` (`monte_carlo` degenerates at this cell size) |
-| Prophet, moments predicted first | `prophet_moments/` | `coll` (two-step: moments, then energy) |
-| Prophet for the anisotropy | `prophet_mae/` | `coll`, `mae` (MAE ~ 0 - not in the default plan, see below) |
-| Prophet (local) + VASP (cluster), original and relaxed cell | `prophet_then_vasp/` | 13 instances: `coll`/`monte_carlo`/`mae` twice per calculator, `relax` with VASP |
+| Prophet, moments predicted first | `prophet_moments/py/` (also `yaml/`, `json/`) | `coll` (two-step: moments, then energy) |
+| Prophet for the anisotropy | `prophet_mae/py/` (also `yaml/`, `json/`) | `coll`, `mae` (MAE ~ 0 - not in the default plan, see below) |
+| Prophet (local) + VASP (cluster), original and relaxed cell | `prophet_then_vasp/py/` (also `yaml/`, `json/`) | 13 instances: `coll`/`monte_carlo`/`mae` twice per calculator, `relax` with VASP |
 | VASP on a remote cluster | `remote_vasp/` | `coll` (on the host `cluster`) |
 | FHI-aims on a remote cluster | `remote_fhi_aims/` | `coll` (on the host `cluster`) |
 | QE on a remote cluster | `remote_qe/` | `coll` (on the host `cluster`) |
@@ -294,7 +294,8 @@ instances, every `monte_carlo`/`mae` must name its `coll_instance`.
 
 Every example is a self-contained directory with the launchers, the structure
 and the settings.  The new examples also come in three formats, one directory
-per format - `py/`, `yaml/`, `json/` - holding the same settings:
+per format - `py/`, `yaml/`, `json/` - holding the same settings (the launchers
+walk up until they find `run_automag.py`, so they work at any depth):
 
 ```
 examples/prophet_moments/

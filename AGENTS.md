@@ -11,7 +11,7 @@ or:
 Never use the system Python or any other environment.
 Conda binary: /home/dpoletaev/miniconda3/bin/conda.
 
-## automag agent quickstart
+## Automag 2 agent quickstart
 
 Full reference: `docs/AGENT_GUIDE.md` — open it only for pipeline/calculator/stage work.
 Session state, decisions and known pitfalls: `docs/SESSION_HANDOFF.md` — read §0 and
@@ -47,14 +47,18 @@ Session state, decisions and known pitfalls: `docs/SESSION_HANDOFF.md` — read 
   `python tools/execution_test.py`, `python tools/mae_chain_test.py`,
   `python tools/launchers_test.sh` (all without DFT), and
   `cd examples/vasp && python ../../run_automag.py --dry-run --wait`
-  (plus `examples/prophet`, `examples/prophet_then_vasp`).
+  (plus `examples/prophet`, `examples/prophet_then_vasp/py` — three examples keep
+  `py/`, `yaml/`, `json/` variants, run the variant, not the container).
 - Build: `./build.sh [--onedir|--all|--external]` (ninja + PyInstaller);
   small CPU bundles: `tools/build_cpu_bundle.sh` (Linux/macOS) or
   `tools\build_cpu_bundle.bat` (Windows, from the conda env) → ~834 MB /
   ~930 MB with the checkpoints outside →
   `dist/run_automag`.  `prophet_spin` + torch + `models/` are bundled by
-  default (~5.7 GB); `--no-prophet` gives the ~490 MB bundle.  The frozen build
+  default (~5.7 GB); `--no-prophet` gives the ~360 MB bundle.  The frozen build
   must keep working without conda (`env -i PATH=/usr/bin:/bin <bin> --dry-run`).
+- **After every behaviour change, update `README.md`** — the feature list, the
+  input keys, the sizes and the "How Automag 2 differs from the original
+  Automag" table.  A change that is not in the README is not finished.
 - External codes (enumlib/VAMPIRE/ESpinS): `./build.sh --external
   [--<code>-path P]` writes `external/codes.json`; use `common.external`, never
   hard-coded paths.

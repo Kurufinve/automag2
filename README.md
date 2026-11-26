@@ -1,14 +1,21 @@
-# Automag
+# Automag 2
 
 An automatic workflow for magnetic materials: it finds the ground collinear
 magnetic state of a structure, computes the Heisenberg exchange couplings and
 estimates the critical temperature of the magnetically ordered → paramagnetic
 transition, and evaluates the magnetocrystalline anisotropy energy (MAE).
 
-Everything is driven from **one input file and one command**.  Automag decides
+Everything is driven from **one input file and one command**.  Automag 2 decides
 what has to run next, starts the calculations itself (in-process, as separate
 processes, or through a batch scheduler on this or another machine), stores the
 progress in SQLite, and can be stopped and resumed at any point.
+
+> **Automag 2** is the successor of [Automag](https://github.com/michelegalasso/automag)
+> (same history, continued in [Kurufinve/automag2](https://github.com/Kurufinve/automag2)).
+> The *names inside the code* keep the old prefix on purpose: `run_automag.py`,
+> `input_automag.py`, `automag_state.sqlite`, the `AUTOMAG_*` environment
+> variables, the `automag` conda environment and the `dist/run_automag` bundle.
+> Only the project name changed, so existing scripts and projects keep working.
 
 ```
 structure ──► conv_tests ──► coll ──► relax ──► monte_carlo ──► Tc
@@ -52,11 +59,38 @@ structure ──► conv_tests ──► coll ──► relax ──► monte_ca
   so a directory with nothing but a structure file gets a working DFT-free plan
   (`2_coll` with the neural-network model) without any input file.
 * **Self-contained binary**: the compiled build carries Python, the stage
-  scripts, the model checkpoints and `prophet_spin`, and runs on a machine
-  without conda.
+  scripts, `prophet_spin` and (optionally) the model checkpoints, and runs on a
+  machine without conda — 5.7 GB with CUDA torch, 834 MB with CPU torch,
+  359 MB without torch at all.
 
 Installation and the optional single-file build: **[docs/INSTALL.md](docs/INSTALL.md)**.
 Developer/agent reference: **[docs/AGENT_GUIDE.md](docs/AGENT_GUIDE.md)**.
+
+## How Automag 2 differs from the original Automag
+
+Automag 2 continues [michelegalasso/automag](https://github.com/michelegalasso/automag):
+the same four calculation stages, the same `CalcFold` layout and result file
+names, the same physics.  What changed is how the work is driven.
+
+| | original Automag (28 files) | Automag 2 (261 files) |
+| --- | --- | --- |
+| stages | `0_conv_tests`, `1_lin_response`, `2_coll`, `3_monte_carlo` | **+ `2_relax`** (re-relaxation of the ground state) and **+ `4_mae`** (MAE θ/φ scan, easy/hard axis, K1/K2, convergence study) |
+| configuration | a hand-edited `input.py` inside each stage directory | **one `input_automag.{py,yaml,json}`** for the whole run, per-instance overrides, several calculators in one pipeline |
+| orchestration | FireWorks + MongoDB: `1_submit.py`, then `qlaunch -r rapidfire`, then `2_plot_results.py` | **built-in scheduler** (`pipeline/`): state in `automag_state.sqlite`, `--wait` / `--daemon` / `--once` / `--status` / `--report`; FireWorks still available (`use_fireworks`) |
+| resuming | re-run the same `*_submit.py` by hand | every step and every started job is recorded: an interrupted run continues where it stopped, and a changed setting re-runs **only the affected steps** |
+| where a job runs | wherever `qlaunch` submits it | per step: **in this process, as a separate process, as a local SLURM/PBS job, or on a remote machine** over ssh (also through its scheduler) |
+| parallelism | `qlaunch -m N` over the FireWorks queue | `max_parallel` per stage; dependencies respected (`z → θ/φ → MAE_curve` in `4_mae`, `coll → monte_carlo` elsewhere) |
+| calculators | VASP only (`ase/run_vasp.py`, `VASP_SCRIPT`) | registry in `calculators/`: **VASP, Quantum ESPRESSO, FHI-aims, Prophet (`prophet_spin`), any ASE calculator**; a stage may read the `2_coll` results of a different calculator |
+| DFT-free runs | — | **Prophet-V1-Mag checkpoints** in `models/`; a directory with nothing but a structure file gets a working plan |
+| convergence | ENCUT / k-mesh / SIGMA tests | the same, plus a **parameter sweep in `4_mae`** (`"encut": [400, 500, 600]`) with a convergence summary |
+| deployment | clone + venv + FireWorks + enumlib + VAMPIRE on `PATH` | the same, **or a self-contained binary** (5.7 GB with CUDA torch, 834 MB CPU, 359 MB without torch) |
+| tests and docs | none | `tools/*test*` pass without DFT or a cluster; `docs/AGENT_GUIDE.md`, `docs/INSTALL.md`, **19 example projects** (13 directories; three keep `py/`, `yaml/`, `json/` variants) |
+
+What did **not** change: the stage directory names, the `CalcFold` result names
+and formats, the per-stage `input.py` files (still read), the `AUTOMAG_*`
+environment variables, and the VASP / enumlib / VAMPIRE data flow.  An existing
+Automag project keeps its results, and `run_automag.py --dry-run` shows what
+Automag 2 would do with it before anything is executed.
 
 ## Installation
 
@@ -68,7 +102,7 @@ three are described in detail in [docs/INSTALL.md](docs/INSTALL.md).
 ```bash
 conda create -n automag python=3.12 -y
 conda activate automag
-git clone https://github.com/Kurufinve/automag.git && cd automag
+git clone https://github.com/Kurufinve/automag2.git && cd automag2
 
 # DFT calculators, stage scripts, pipeline
 python -m pip install -r requirements.txt
@@ -91,7 +125,7 @@ python -m pip install -r requirements-prophet-windows.txt      :: optional
 
 ```bash
 python3 -m venv ~/venvs/automag && source ~/venvs/automag/bin/activate
-cd automag
+cd automag2
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 python -m pip install -r requirements-prophet.txt      # optional
@@ -102,7 +136,7 @@ python -m pip install -r requirements-prophet.txt      # optional
 ```bash
 # RHEL/Rocky: sudo dnf install python3.12 python3.12-devel gcc gcc-c++ #                          blas-devel lapack-devel
 # Debian/Ubuntu: sudo apt install python3 python3-venv python3-dev g++ #                          libblas-dev liblapack-dev
-cd automag
+cd automag2
 python3 -m pip install --user -r requirements.txt
 python3 -m pip install --user -r requirements-prophet.txt   # optional
 ```

@@ -28,14 +28,20 @@ runs/
 # Work directories created when an example is run in place.
 # The examples are meant to be copied somewhere else; nothing they produce
 # belongs in the repository.
-/examples/*/0_conv/
-/examples/*/1_lin_response/
-/examples/*/2_coll/
-/examples/*/2_relax/
-/examples/*/3_monte_carlo/
-/examples/*/4_mae/
-/examples/*/CalcFold/
-/examples/*/geometries/
+# ``**`` matters: three examples keep their projects one level deeper, in
+# examples/<name>/{py,yaml,json}/.
+/examples/**/0_conv/
+/examples/**/1_lin_response/
+/examples/**/2_coll/
+/examples/**/2_relax/
+/examples/**/3_monte_carlo/
+/examples/**/4_mae/
+/examples/**/CalcFold/
+/examples/**/geometries/
+/examples/**/automag_state.sqlite
+/examples/**/.automag_logs/
+/examples/**/sweep_sets.json
+/examples/**/run.log
 /models/*
 # The checkpoints themselves stay out of git; this note describes how to get them.
 !/models/README.md

@@ -35,7 +35,7 @@ from pipeline.runner import PipelineRunner, stage_summary
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="run_automag",
-        description="Run the automag pipeline from a single input_automag.py file.",
+        description="Automag 2: run the pipeline from a single input_automag.py file.",
     )
     parser.add_argument(
         "config",

@@ -98,8 +98,16 @@ if [ -n "${AUTOMAG_CONDA_ENV}" ]; then
 fi
 
 # --- locate the pipeline: an explicit checkout or this example's ../../ ----
-if [ -z "${AUTOMAG_HOME:-}" ] && [ -f ../../run_automag.py ]; then
-    AUTOMAG_HOME="$(cd ../.. && pwd)"
+if [ -z "${AUTOMAG_HOME:-}" ]; then
+    # Walk up to the checkout holding run_automag.py (works from
+    # examples/<name>/ and from examples/<name>/{py,yaml,json}/).
+    _root="$PWD"
+    while [ "$_root" != "/" ] && [ ! -f "$_root/run_automag.py" ]; do
+        _root="$(dirname "$_root")"
+    done
+    if [ -f "$_root/run_automag.py" ]; then
+        AUTOMAG_HOME="$_root"
+    fi
 fi
 if [ -z "${AUTOMAG_HOME:-}" ]; then
     echo "ERROR: set AUTOMAG_HOME to the automag checkout." >&2

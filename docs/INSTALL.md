@@ -4,7 +4,7 @@ This document covers the three supported ways of getting a working automag
 installation, plus the optional compilation steps.  Nothing here is
 distribution-specific unless it is marked as such.
 
-Automag consists of three independent parts - install only what you need:
+Automag 2 consists of three independent parts - install only what you need:
 
 | part | needed for | how |
 | --- | --- | --- |
@@ -84,7 +84,7 @@ FireWorks 2.0.4 ruamel.yaml 0.18.6
   `export VASP_PP_PATH=/path/to/pp`.
 * A VASP command that works on the compute nodes, e.g.
   `"calculator_command": "module load vasp/6.4.3; mpirun vasp_std"` in the
-  pipeline input file.  Automag writes the inputs itself and only runs that
+  pipeline input file.  Automag 2 writes the inputs itself and only runs that
   command.
 
 ---
@@ -104,8 +104,8 @@ source /path/to/miniconda3/bin/activate automag
 #   or:  conda activate automag   (after `conda init bash`)
 
 # 3. get the sources
-git clone https://github.com/Kurufinve/automag.git
-cd automag
+git clone https://github.com/Kurufinve/automag2.git
+cd automag2
 
 # 4. Python dependencies
 python -m pip install --upgrade pip wheel setuptools
@@ -156,8 +156,8 @@ packages are available as wheels.
 # check the interpreter first - it must be 3.10 or newer
 python3 --version
 
-git clone https://github.com/Kurufinve/automag.git
-cd automag
+git clone https://github.com/Kurufinve/automag2.git
+cd automag2
 
 python3 -m venv .venv
 source .venv/bin/activate
@@ -213,8 +213,8 @@ sudo dnf install -y python3.12 python3.12-pip python3.12-devel
 sudo dnf install -y gcc gcc-c++ gfortran make git cmake
 sudo dnf install -y ninja-build          # only for ./build.sh
 
-git clone https://github.com/Kurufinve/automag.git
-cd automag
+git clone https://github.com/Kurufinve/automag2.git
+cd automag2
 python3.12 -m pip install --upgrade pip wheel setuptools
 python3.12 -m pip install -r requirements.txt
 ```
@@ -229,8 +229,8 @@ sudo apt update
 sudo apt install -y python3 python3-venv python3-pip python3-dev \
                     build-essential gfortran git cmake ninja-build
 
-git clone https://github.com/Kurufinve/automag.git
-cd automag
+git clone https://github.com/Kurufinve/automag2.git
+cd automag2
 python3 -m pip install --user --upgrade pip wheel setuptools
 python3 -m pip install --user -r requirements.txt
 ```
@@ -309,7 +309,7 @@ Properties of the bundle worth knowing:
 * `prophet_spin` + torch are bundled **by default** (the frozen build then
   needs `--collect-all torch`, `--exclude-module torch._numpy` and
   `--collect-submodules ase`, otherwise torch's lazy imports and `ase.io.json`
-  break).  `--no-prophet` drops them: the result is ~490 MB instead of ~5.7 GB;
+  break).  `--no-prophet` drops them: the result is ~360 MB instead of ~5.7 GB;
 * `external/codes.json` is copied in when it exists, so enumlib / VAMPIRE /
   ESpinS keep working from inside the bundle.
 
@@ -318,7 +318,7 @@ Without ninja, call PyInstaller directly:
 ```bash
 python tools/build_executable.py               # one file (prophet included)
 python tools/build_executable.py --onedir      # directory bundle, faster start
-python tools/build_executable.py --no-prophet  # drop torch/prophet_spin (~490 MB)
+python tools/build_executable.py --no-prophet  # drop torch/prophet_spin (~360 MB)
 python tools/build_executable.py --no-models   # prophet in, checkpoints outside
 python tools/build_executable.py --dry-run     # print the command only
 ```

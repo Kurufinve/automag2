@@ -1,4 +1,4 @@
-# automag — dense agent reference
+# Automag 2 — dense agent reference
 
 Read §0 + routing, then only the section you need. Code is the source of truth.
 History of the last big refactor (decisions, bugs already fixed, verified/not verified

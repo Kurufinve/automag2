@@ -33,8 +33,17 @@ AUTOMAG_CONDA_ENV="${AUTOMAG_CONDA_ENV:-automag}"
 if [ -z "${AUTOMAG_EXE:-}" ] && [ -z "${AUTOMAG_HOME:-}" ]; then
     if command -v run_automag >/dev/null 2>&1; then
         AUTOMAG_EXE="$(command -v run_automag)"
-    elif [ -f "../../run_automag.py" ]; then
-        AUTOMAG_HOME="$(cd ../.. && pwd)"
+    else
+        # Walk up until the checkout holding run_automag.py is found: the same
+        # launcher then works both in examples/<name>/ and in the nested
+        # format variants examples/<name>/{py,yaml,json}/.
+        root="$PWD"
+        while [ "$root" != "/" ] && [ ! -f "$root/run_automag.py" ]; do
+            root="$(dirname "$root")"
+        done
+        if [ -f "$root/run_automag.py" ]; then
+            AUTOMAG_HOME="$root"
+        fi
     fi
 fi
 

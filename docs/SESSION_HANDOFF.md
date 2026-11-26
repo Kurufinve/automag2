@@ -1,4 +1,4 @@
-# automag — session handoff
+# Automag 2 — session handoff
 
 State of the repository after the multi-calculator / instances / inputs / external-codes
 / enumeration session. Read §0, then only the section you need.
@@ -25,7 +25,7 @@ Code is the source of truth; this file records *why* things are the way they are
 | --- | --- |
 | Python env (mandatory for every command) | `source /home/dpoletaev/miniconda3/bin/activate automag && <cmd>` |
 | Conda binary | `/home/dpoletaev/miniconda3/bin/conda` |
-| Repo root | `/home/dpoletaev/magnetic/automag` |
+| Repo root | `/home/dpoletaev/magnetic/automag2` (GitHub: Kurufinve/automag2) |
 | Toolchain present | `git`, `make`, `cmake`, `gfortran`, `mpirun` |
 | **Absent** | `ninja`, `PyInstaller`, Intel Fortran/MKL |
 | Python deps present | pymatgen, ase, `PyYAML 6.0.2`, numpy, matplotlib, spglib |
@@ -296,7 +296,7 @@ ESpinS = `make` → `mc.x`.
 ## 12. Validation protocol (run before and after any change)
 
 ```bash
-cd /home/dpoletaev/magnetic/automag
+cd /home/dpoletaev/magnetic/automag2
 source /home/dpoletaev/miniconda3/bin/activate automag && python -m py_compile \
   run_automag.py input_automag.py pipeline/*.py calculators/*.py common/*.py \
   0_conv_tests/*.py 1_lin_response/*.py 2_coll/*.py 2_relax/*.py \

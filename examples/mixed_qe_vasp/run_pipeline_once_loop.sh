@@ -72,11 +72,19 @@ elif command -v run_automag >/dev/null 2>&1; then
     COMMAND=("$(command -v run_automag)")
 elif [ -n "${AUTOMAG_HOME:-}" ]; then
     COMMAND=(python "${AUTOMAG_HOME}/run_automag.py")
-elif [ -f ../../run_automag.py ]; then
-    COMMAND=(python "$(cd ../.. && pwd)/run_automag.py")
 else
-    echo "ERROR: set AUTOMAG_HOME (source checkout) or AUTOMAG_EXE (compiled binary)." >&2
-    exit 1
+    # Walk up to the checkout holding run_automag.py (works from
+    # examples/<name>/ and from examples/<name>/{py,yaml,json}/).
+    _root="$PWD"
+    while [ "$_root" != "/" ] && [ ! -f "$_root/run_automag.py" ]; do
+        _root="$(dirname "$_root")"
+    done
+    if [ -f "$_root/run_automag.py" ]; then
+        COMMAND=(python "$_root/run_automag.py")
+    else
+        echo "ERROR: set AUTOMAG_HOME (source checkout) or AUTOMAG_EXE (compiled binary)." >&2
+        exit 1
+    fi
 fi
 
 # --- the controlling file: input_automag.py wins over .yaml, which wins .json
