@@ -163,7 +163,8 @@ del obj""",
 #: Runtime hooks: code that runs inside the frozen application before the
 #: program starts.  ``pyi_rth_scipy_stats.py`` works around pyinstaller#7992
 #: (``scipy.stats`` cannot be imported in a frozen build otherwise).
-RUNTIME_HOOKS = ("tools/pyi_rth_scipy_stats.py", "tools/pyi_rth_sources.py")
+RUNTIME_HOOKS = ("tools/pyi_rth_scipy_stats.py", "tools/pyi_rth_sources.py",
+                 "tools/pyi_rth_msvc.py")
 
 #: Heavy optional stacks.  They are in the build environment only because some
 #: other package depends on them - ``prophet_spin`` pulls in ~5 GB of
@@ -361,6 +362,12 @@ def build_command(args):
             # torch._numpy builds ufuncs with exec() of generated code and
             # fails in a frozen build; automag and prophet_spin never use it.
             command += ["--exclude-module", "torch._numpy"]
+            if args.onefile:
+                # A one-file build has no directory to patch after the build,
+                # so torch's sources go in as data (see package_source_dir).
+                staged = package_source_dir("torch", ROOT / "build" / "stage")
+                if staged is not None:
+                    command += ["--add-data", f"{staged}{os.pathsep}torch"]
 
     command.append(str(ROOT / "run_automag.py"))
     return command
@@ -380,33 +387,43 @@ def _package_dir(package):
     return Path(module.__file__).parent
 
 
-def copy_package_sources(output, package):
-    """Copy the ``.py`` files of a package next to the frozen copy.
+def package_source_dir(package, destination):
+    """Copy the ``.py`` files of ``package`` into ``destination/<package>``.
 
-    ``inspect.getsource`` (used by torch's config module and by TorchScript in
-    e3nn/torch_geometric) reads the file from disk; PyInstaller only ships the
-    compiled modules inside the PYZ archive.  The sources are ~30 MB, the
-    binaries are already collected by PyInstaller.
+    PyInstaller ships only the compiled modules inside the PYZ archive, while
+    ``inspect.getsource`` reads the file from disk: torch's config module reads
+    its own source at import, and TorchScript in e3nn/torch_geometric compiles
+    Python functions.  ~978 files / 30 MB.  Used by the post-build step of a
+    directory bundle *and*, through ``--add-data``, by a one-file build, where
+    there is no directory to patch after the build.
+
+    Returns the directory that ``--add-data`` has to point at, or ``None``.
     """
     import shutil
 
     try:
         module = __import__(package)
     except ImportError:
-        return
+        return None
     source = Path(module.__file__).parent
-    target = output / "_internal" / package
+    target = Path(destination) / package
     copied = 0
     for path in source.rglob("*.py"):
         relative = path.relative_to(source)
-        destination = target / relative
-        if destination.exists():
+        target_path = target / relative
+        if target_path.exists():
             continue
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(path, destination)
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, target_path)
         copied += 1
     if copied:
         print(f"Copied {copied} source file(s) of {package} for inspect.getsource()")
+    return target if target.is_dir() else None
+
+
+def copy_package_sources(output, package):
+    """Copy the sources of ``package`` into a directory bundle."""
+    return package_source_dir(package, output / "_internal")
 
 
 def prune_torch_bin(output):

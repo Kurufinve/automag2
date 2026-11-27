@@ -94,14 +94,19 @@ def codes_path():
         path = Path(value).expanduser()
         return path / FILE_NAME if path.is_dir() else path
 
-    candidates = [code_root() / "external" / FILE_NAME]
+    candidates = []
     if getattr(sys, "frozen", False):
+        # A file next to the executable wins over the copy inside the bundle:
+        # that is how a portable build is pointed at a different enumlib /
+        # VAMPIRE installation without rebuilding (``_MEIPASS`` is read-only and
+        # temporary, the executable's directory is where the user can edit).
         candidates.append(Path(sys.executable).resolve().parent / "external"
                           / FILE_NAME)
+    candidates.append(code_root() / "external" / FILE_NAME)
     for candidate in candidates:
         if candidate.is_file():
             return candidate
-    return candidates[0]
+    return candidates[-1]
 
 
 def _file_entries():

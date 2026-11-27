@@ -816,6 +816,7 @@ in whether the Prophet checkpoints are shipped inside:
 | `--onedir --name run_automag` | 5.7 GB | CUDA torch, checkpoints inside |
 | `--onedir --name run_automag-extmodels --no-models` | 5.4 GB | CUDA torch inside, checkpoints outside |
 | `--onedir --name run_automag-noprophet --no-prophet --no-models` | 359 MB | absent from the bundle; `AUTOMAG_HELPER_PYTHON` runs it externally |
+| `--name run_automag-cpu-onefile` (single file) | **546 MB** | CPU torch **and** checkpoints inside, one portable executable |
 
 The CUDA wheels carry ~3 GB of GPU libraries that a CPU-only machine never
 touches.  Building from a **CPU wheel of the same torch version** keeps the
@@ -857,6 +858,43 @@ The Prophet models travel with the bundle (`<bundle>/_internal/models/`), so
 directory at every start.
 
 See [docs/INSTALL.md §5](docs/INSTALL.md) for the full build notes.
+
+### One portable file
+
+```bat
+tools\build_onefile.bat                    :: dist\run_automag-cpu-onefile.exe
+python tools\build_executable.py --name run_automag-cpu-onefile
+```
+
+`--onefile` is the default of `tools/build_executable.py` (`--onedir` selects a
+directory instead).  The result is a **single executable** with CPU torch, both
+Prophet checkpoints and enumlib inside: copy it anywhere, run it from any
+project directory, nothing else has to travel with it.
+
+```bat
+cd D:\projects\my_run
+D:\tools\run_automag-cpu-onefile.exe --wait
+```
+
+Results (`CalcFold/`, the stage directories, the state file) go to the working
+directory, never next to the executable, so one file serves every project.
+
+Two differences from the directory bundle matter:
+
+* **Start-up cost.** PyInstaller unpacks the archive into `%TEMP%` at every
+  start (measured on this machine: **~55 s** per process for the 546 MB file),
+  and every calculation helper (`--run-helper`) is a separate process that
+  unpacks again - one `coll` configuration costs about three such starts.  Use
+  the directory bundle (`tools\build_cpu_bundle.bat`) for long production runs
+  and the single file to hand the program to someone else;
+  `AUTOMAG_HELPER_PYTHON` lets a machine with its own Python + torch skip the
+  helper unpacking entirely.
+* **Overrides next to the executable.** An `external/codes.json` next to the
+  `.exe` takes precedence over the bundled registry (its relative paths resolve
+  against that file), so a different enumlib/VAMPIRE can be registered without
+  rebuilding; `PROPHET_MODEL`/`PROPHET_HEAD` behave as usual.  A one-file build
+  cannot be slimmed after the fact, so `--no-models` (checkpoints outside) and
+  `--no-prophet` (no torch) are the ways to make it smaller.
 
 ### Running the bundle (Windows)
 
