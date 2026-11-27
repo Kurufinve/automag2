@@ -22,8 +22,75 @@ while the new unified pipeline sets
 """
 
 import os
+import shlex
+import shutil
 import sys
 from pathlib import Path
+
+
+def posix_shell() -> str | None:
+    """Executable of a POSIX shell able to run automag's command lines.
+
+    Every command automag builds is a POSIX shell line (``cd ... && export
+    ...``) and every job script starts with ``#!/bin/bash``, so neither runs
+    under ``cmd.exe``: ``export`` is unknown there and the step dies with a
+    bare exit code 1.  On Windows the shell is therefore looked up explicitly -
+    Git for Windows ships ``bash.exe`` - and ``AUTOMAG_SHELL`` overrides the
+    search.  Returns ``None`` when nothing was found and the caller has to fall
+    back to the system shell.
+    """
+    override = os.environ.get("AUTOMAG_SHELL")
+    if override:
+        candidate = shutil.which(override) or override
+        if os.path.isfile(candidate):
+            return candidate
+        raise RuntimeError(
+            f"AUTOMAG_SHELL points at {override}, which is not an executable.")
+    if os.name != "nt":
+        return "/bin/bash" if os.path.exists("/bin/bash") else None
+    for name in ("bash", "sh"):
+        found = shutil.which(name)
+        if found:
+            return found
+    roots = (os.environ.get("ProgramFiles"), os.environ.get("ProgramW6432"),
+             os.environ.get("ProgramFiles(x86)"))
+    for root in roots:
+        if not root:
+            continue
+        for parts in (("Git", "bin", "bash.exe"),
+                      ("Git", "usr", "bin", "bash.exe")):
+            candidate = os.path.join(root, *parts)
+            if os.path.isfile(candidate):
+                return candidate
+    return None
+
+
+def shell_argv(command):
+    """Argument list running one shell line, or ``None`` for the system shell."""
+    shell = posix_shell()
+    if shell:
+        return [shell, "-c", command]
+    return None
+
+
+def script_launcher() -> str:
+    """Command word that runs a shell script: ``sh``, or bash on Windows.
+
+    Quoted, so that it can be embedded in a shell line whose executable path
+    contains spaces (``C:\\Program Files\\Git\\bin\\bash.exe``).
+    """
+    shell = posix_shell()
+    if shell and os.name == "nt":
+        return shlex.quote(shell)
+    return "sh"
+
+
+def script_argv(script):
+    """Argument list that runs one shell script without a wrapping shell."""
+    shell = posix_shell()
+    if shell and os.name == "nt":
+        return [shell, str(script)]
+    return ["sh", str(script)]
 
 
 def frozen() -> bool:

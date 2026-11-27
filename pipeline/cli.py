@@ -222,6 +222,16 @@ def main(argv=None):
             mode = "once"
         elif args.daemon:
             mode = "daemon"
+        elif not args.dry_run:
+            # A bare invocation only runs the ready phases once, which looks
+            # like a failure to anyone who expects a finished pipeline ("the
+            # calculation ran but there are no plots").
+            print("NOTE: no --wait/--once/--daemon given: this single pass runs "
+                  "the phases that are ready\n"
+                  "      and stops there.  Use --wait to run the whole "
+                  "pipeline, or one of the launchers\n"
+                  "      in the example directory "
+                  "(run_pipeline.sh / run_pipeline_once.sh).", file=sys.stderr)
         runner = PipelineRunner(
             config, steps=args.steps, stages=stages, instances=instances,
             dry_run=args.dry_run, mode=mode, execution=args.execution,

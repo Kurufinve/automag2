@@ -19,6 +19,7 @@ apply_stage_input(globals())
 
 
 import os
+import glob
 import numpy as np
 import matplotlib.pyplot as plt
 
@@ -130,5 +131,6 @@ try:
 except:
     pass
 
-os.system(f'mv *.png {filename_template}')
-os.system(f'mv *.txt {filename_template}')
+for path in glob.glob('*.png') + glob.glob('*.txt'):
+    shutil.move(path, os.path.join(filename_template, path))
+pass  # moved above

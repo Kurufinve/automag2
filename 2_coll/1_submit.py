@@ -264,14 +264,17 @@ if os.path.exists(f"trials_{structure.formula.replace(' ','')}{struct_suffix}"):
     # print(f'A folder named trials already exists. Moving it to the folder: trials_{structure.formula}_{time}')
     # os.system(f"mv trials trials_{structure.formula}_{time}")
     print(f'A folder named trials already exists. moving it to another folder!')
-    os.system(f"rm -rf trials_{structure.formula.replace(' ','')}{struct_suffix}_old")
+    shutil.rmtree(f"trials_{structure.formula.replace(' ','')}{struct_suffix}_old",
+                  ignore_errors=True)
     try:
         shutil.move(f"trials_{structure.formula.replace(' ','')}", f"trials_{structure.formula.replace(' ','')}{struct_suffix}_old")
     except:
-        os.system(f"rm -rf trials_{structure.formula.replace(' ','')}_old")
+        shutil.rmtree(f"trials_{structure.formula.replace(' ','')}_old",
+                  ignore_errors=True)
         shutil.move(f"trials_{structure.formula.replace(' ','')}", f"trials_{structure.formula.replace(' ','')}{struct_suffix}_old")
     # os.system(f"mv trials_{structure.formula.replace(' ','')} trials_{structure.formula.replace(' ','')}_old")
-    os.system(f"rm -rf trials_{structure.formula.replace(' ','')}{struct_suffix}")
+    shutil.rmtree(f"trials_{structure.formula.replace(' ','')}{struct_suffix}",
+                  ignore_errors=True)
 
 
 

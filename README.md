@@ -197,6 +197,11 @@ Results are written next to `input_automag.py`: the stage directories
 `CalcFold/`, `geometries/` and `automag_state.sqlite`.  The automag checkout is
 never written to.
 
+Without `--wait` (or `--once` / `--daemon`) the command runs **one pass** over
+the phases that are ready and stops, keeping no state - it is not a finished
+pipeline ("the calculation ran but there are no plots").  The launchers in
+`examples/*/` always pass `--wait` or `--once`.
+
 ### No input file at all
 
 ```bash
@@ -927,7 +932,9 @@ Two Windows prerequisites:
   `cmd.exe` rejects `export`, so the shell is looked up explicitly: `bash`/`sh`
   on `PATH`, then `%ProgramFiles%\Git\bin\bash.exe`.  `AUTOMAG_SHELL`
   overrides the search; without Git for Windows the job stops with a clear
-  message.
+  message.  The stage's own submission path (`submit_pending_*.sh`,
+  `run_all_*.sh`, `cp`/`mv`/`rm` around the job directories) uses the same
+  shell or `shutil`, so it works with or without `--wait`.
 * **enumlib for `coll`.** `2_coll` needs `enum.x` (the structures come from
   enumlib's labelings) and `makeStr.py` (POSCAR writer); pymatgen's
   `MagneticStructureEnumerator` falls back to enumlib too, so there is no

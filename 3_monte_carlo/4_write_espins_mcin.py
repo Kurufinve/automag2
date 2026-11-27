@@ -145,7 +145,7 @@ espins_run_command = globals().get('espins_run_command') or shell_command('espin
 require('espins', 'the ESpinS Monte Carlo (3_monte_carlo)')
 
 # run 1st initialization step before mc simulation in ESpinS
-os.system(f"cd espins; {espins_run_command} -inp1 {seedname}")
+subprocess.run(f"{espins_run_command} -inp1 {seedname}", shell=True, cwd="espins")
 
 # read ESpinS inp2 file for 2nd initialization step for editing 
 with open(f'espins/{seedname}.inp2.mcin', 'r') as f:
@@ -175,7 +175,7 @@ with open(f'espins/{seedname}.inp2.mcin', 'w') as f:
     f.writelines(inp2_new)
 
 # run 2nd initialization step before mc simulation in ESpinS
-os.system(f"cd espins; {espins_run_command} -inp2 {seedname}")
+subprocess.run(f"{espins_run_command} -inp2 {seedname}", shell=True, cwd="espins")
 
 
 def apply_espins_temperatures(path, fallback_text=""):

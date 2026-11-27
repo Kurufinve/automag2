@@ -16,13 +16,15 @@ from ase.io import read
 from typing import Union
 from itertools import product
 import os
+import shutil
 import subprocess
 from ase.calculators.vasp import Vasp
 from pymatgen.core.periodic_table import Element
 
 from pymatgen.io.vasp.outputs import Oszicar
 
-from common.paths import code_root, data_root, frozen, helper_command
+from common.paths import (code_root, data_root, frozen, helper_command,
+                         script_argv, script_launcher)
 from calculators import get_calculator
 
 #: ``run_all_*.sh`` scripts written by this process -> queued submit commands.
@@ -412,11 +414,13 @@ class SubmitManual(object):
                 if os.path.getsize(f'{state_dir}/recalc/CHGCAR')>0 and os.path.getsize(f'{state_dir}/recalc/WAVECAR')>0:
                     print(f"Collinear CHGCAR and WAVECAR are found in {state_dir}/recalc directory")
                     os.makedirs(f'{z_dir}/singlepoint', exist_ok=True)
-                    os.system(f'cp -r {state_dir}/recalc/. {z_dir}/singlepoint/')
+                    shutil.copytree(f'{state_dir}/recalc',
+                                    f'{z_dir}/singlepoint', dirs_exist_ok=True)
                     # make the collinear k-point list available as KPOINTS for
                     # the ncl runs (VASP expands IBZKPT to the full mesh for ncl)
                     if os.path.isfile(f'{z_dir}/singlepoint/IBZKPT'):
-                        os.system(f'cp {z_dir}/singlepoint/IBZKPT {z_dir}/singlepoint/KPOINTS')
+                        shutil.copy2(f'{z_dir}/singlepoint/IBZKPT',
+                                     f'{z_dir}/singlepoint/KPOINTS')
                     open(f'{z_dir}/singlepoint/z_done', 'w').close()
                     chgcar_found = True
             # checking the WAVECAR and CHGCAR in state_dir/singelpoint
@@ -424,11 +428,13 @@ class SubmitManual(object):
                 if os.path.getsize(f'{state_dir}/singlepoint/CHGCAR')>0 and os.path.getsize(f'{state_dir}/singlepoint/WAVECAR')>0:
                     print(f"Collinear CHGCAR and WAVECAR are found in {state_dir}/singlepoint directory")
                     os.makedirs(f'{z_dir}/singlepoint', exist_ok=True)
-                    os.system(f'cp -r {state_dir}/singlepoint/. {z_dir}/singlepoint/')
+                    shutil.copytree(f'{state_dir}/singlepoint',
+                                    f'{z_dir}/singlepoint', dirs_exist_ok=True)
                     # make the collinear k-point list available as KPOINTS for
                     # the ncl runs (VASP expands IBZKPT to the full mesh for ncl)
                     if os.path.isfile(f'{z_dir}/singlepoint/IBZKPT'):
-                        os.system(f'cp {z_dir}/singlepoint/IBZKPT {z_dir}/singlepoint/KPOINTS')
+                        shutil.copy2(f'{z_dir}/singlepoint/IBZKPT',
+                                     f'{z_dir}/singlepoint/KPOINTS')
                     open(f'{z_dir}/singlepoint/z_done', 'w').close()
                     chgcar_found = True
 
@@ -532,10 +538,9 @@ class SubmitManual(object):
                 print(f'dummy_atom_pp_path = {dummy_atom_pp_path}')
 
                 # temporary renaming the dummy atom POTCAR
-                os.system(f'mv {dummy_atom_pp_path} {dummy_atom_pp_path_temp}')
-                
-                # copying the ucalc atom POTCAR to the dummy atom folder 
-                os.system(f'cp {atom_ucalc_pp_path} {dummy_atom_pp_path}')
+                shutil.move(dummy_atom_pp_path, dummy_atom_pp_path_temp)
+                # copying the ucalc atom POTCAR to the dummy atom folder
+                shutil.copy2(atom_ucalc_pp_path, dummy_atom_pp_path)
 
 
 
@@ -548,7 +553,7 @@ class SubmitManual(object):
                                  params=params,mode=self.mode)
 
             # restoring the name of the dummy atom POTCAR
-            os.system(f'mv {dummy_atom_pp_path_temp} {dummy_atom_pp_path}')
+            shutil.move(dummy_atom_pp_path_temp, dummy_atom_pp_path)
 
 
         elif self.mode == 'encut' or self.mode == 'kgrid':
@@ -1184,7 +1189,10 @@ class SubmitManual(object):
             if not os.path.exists(script_name):
                 with open(script_name,'w') as f1:
                     f1.write('#!/bin/sh\n')
-                os.system(f'chmod +x {script_name}')
+                try:
+                    os.chmod(script_name, 0o755)
+                except OSError:
+                    pass
             if '#SBATCH' in self.jobheader:
                 # using slurm scheduler
                 exec_command = 'sbatch' 
@@ -1192,10 +1200,11 @@ class SubmitManual(object):
                 # using pbs scheduler
                 exec_command = 'qsub'
             else:
-                # using sh command
-                exec_command = 'sh'
+                # no scheduler: run the job script with the pipeline's shell
+                exec_command = script_launcher()
 
-            submit_command = f'cd {jobdir}; {exec_command} {jobscript_name}\n'
+            submit_command = (f'cd {shlex.quote(str(jobdir))}; '
+                              f'{exec_command} {shlex.quote(jobscript_name)}\n')
             self._queue_submission(script_name, submit_command)
             # convergence points have their own jobscript (see above)
             record_name = ('jobscript' if mode in ('encut', 'kgrid')
@@ -1314,8 +1323,11 @@ class SubmitManual(object):
                 handle.writelines(pending)
             print(f'Submitting {len(pending)} calculation(s): {script_name}')
             try:
+                # ``sh`` does not exist in cmd.exe: script_argv() picks bash
+                # on Windows and plain ``sh`` everywhere else.
                 result = subprocess.run(
-                    ['sh', os.path.basename(pending_script)], cwd=directory)
+                    script_argv(os.path.basename(pending_script)),
+                    cwd=directory)
             finally:
                 try:
                     os.remove(pending_script)

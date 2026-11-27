@@ -77,4 +77,5 @@ try:
 except:
     pass
 
-os.system(f'mv {filename_template}.* {filename_template}')
+for path in glob.glob(f'{filename_template}.*'):
+    shutil.move(path, os.path.join(filename_template, path))
