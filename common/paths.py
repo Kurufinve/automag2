@@ -28,6 +28,23 @@ import sys
 from pathlib import Path
 
 
+_WSL_STUB_MARKERS = ("\\windows\\system32\\", "\\windows\\sysnative\\",
+                     "\\windowsapps\\")
+
+
+def _is_wsl_stub(path: str) -> bool:
+    """True for the WSL entry points (``System32\\bash.exe``, Store stub).
+
+    ``bash.exe`` in ``C:\\Windows\\System32`` and the one in the Microsoft Store
+    package (``...\\WindowsApps\\bash.exe``) do not run a shell in the current
+    filesystem: they start WSL, where ``D:\\data`` is ``/mnt/d/data`` and a job
+    script's ``cd 'D:\\...'`` fails with "No such file or directory".  They must
+    never be used as automag's shell.
+    """
+    lowered = str(path).lower().replace("/", "\\")
+    return any(marker in lowered for marker in _WSL_STUB_MARKERS)
+
+
 def posix_shell() -> str | None:
     """Executable of a POSIX shell able to run automag's command lines.
 
@@ -36,22 +53,31 @@ def posix_shell() -> str | None:
     under ``cmd.exe``: ``export`` is unknown there and the step dies with a
     bare exit code 1.  On Windows the shell is therefore looked up explicitly -
     Git for Windows ships ``bash.exe`` - and ``AUTOMAG_SHELL`` overrides the
-    search.  Returns ``None`` when nothing was found and the caller has to fall
-    back to the system shell.
+    search.  WSL's ``bash.exe`` is skipped: it sees another filesystem, so job
+    scripts written for the current drive cannot run in it.
+
+    Returns ``None`` when nothing was found and the caller has to fall back to
+    the system shell.
     """
     override = os.environ.get("AUTOMAG_SHELL")
     if override:
         candidate = shutil.which(override) or override
-        if os.path.isfile(candidate):
-            return candidate
-        raise RuntimeError(
-            f"AUTOMAG_SHELL points at {override}, which is not an executable.")
+        if not os.path.isfile(candidate):
+            raise RuntimeError(
+                f"AUTOMAG_SHELL points at {override}, which is not an executable.")
+        if _is_wsl_stub(candidate):
+            raise RuntimeError(
+                f"AUTOMAG_SHELL points at the WSL launcher {candidate}: it cannot "
+                "run automag's job scripts, which live on the Windows drives. "
+                "Point it at Git for Windows (…\\Git\\bin\\bash.exe) instead.")
+        return candidate
     if os.name != "nt":
         return "/bin/bash" if os.path.exists("/bin/bash") else None
+    candidates = []
     for name in ("bash", "sh"):
         found = shutil.which(name)
         if found:
-            return found
+            candidates.append(found)
     roots = (os.environ.get("ProgramFiles"), os.environ.get("ProgramW6432"),
              os.environ.get("ProgramFiles(x86)"))
     for root in roots:
@@ -59,9 +85,22 @@ def posix_shell() -> str | None:
             continue
         for parts in (("Git", "bin", "bash.exe"),
                       ("Git", "usr", "bin", "bash.exe")):
-            candidate = os.path.join(root, *parts)
-            if os.path.isfile(candidate):
-                return candidate
+            candidates.append(os.path.join(root, *parts))
+    wsl_only = None
+    for candidate in candidates:
+        if not os.path.isfile(candidate):
+            continue
+        if _is_wsl_stub(candidate):
+            wsl_only = wsl_only or candidate
+            continue
+        return candidate
+    if wsl_only:
+        raise RuntimeError(
+            "only the WSL launcher "
+            f"({wsl_only}) was found, and it cannot run automag's job scripts "
+            "(WSL sees the Windows drives as /mnt/<drive>).  Install Git for "
+            "Windows (https://git-scm.com) or set AUTOMAG_SHELL to a "
+            "bash.exe such as C:\\Program Files\\Git\\bin\\bash.exe.")
     return None
 
 

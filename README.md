@@ -757,6 +757,24 @@ points at another registry, `PIPELINE["external_codes"]` overrides single
 entries.  A code that is missing only disables the step that needs it, with an
 explanatory message.  Details: [docs/INSTALL.md §6](docs/INSTALL.md).
 
+Relative paths in `codes.json` are resolved against **that file**, so a
+registry written as
+
+```json
+{"enumlib": {"available": true, "enum": "bin/enum.x",
+             "makestr": "bin/makeStr.py"}}
+```
+
+works both in a checkout (`external/bin/…`) and inside the compiled bundle
+(`_internal/external/bin/…`), whatever directory the program was built in or
+runs from; a `codes.json` next to the executable overrides the bundled one.
+A `.py` program of an external code (`makeStr.py`) is run by the interpreter
+that runs automag - in a frozen build by the executable itself
+(`--run-helper`), so the target machine needs **no Python** and no absolute
+interpreter path.  Put the binaries next to the registry (`external/bin/`) or
+use only statically linked ones: `enum.x` built with `gfortran -static` needs
+no MinGW DLLs.
+
 ## The bundled Prophet models
 
 `models/prophet-v1-mag.pt` (energy model) and `models/prophet-v1-mag-head.pt`
@@ -935,6 +953,11 @@ Two Windows prerequisites:
   message.  The stage's own submission path (`submit_pending_*.sh`,
   `run_all_*.sh`, `cp`/`mv`/`rm` around the job directories) uses the same
   shell or `shutil`, so it works with or without `--wait`.
+  WSL's `bash.exe` (`C:\Windows\System32\bash.exe`, and the Store stub in
+  `…\WindowsApps\`) is deliberately **skipped**: it sees the drives as
+  `/mnt/<letter>`, so `cd 'D:\project'` fails there.  If only that launcher is
+  present automag stops with a message telling you to install Git for Windows
+  or to set `AUTOMAG_SHELL`.
 * **enumlib for `coll`.** `2_coll` needs `enum.x` (the structures come from
   enumlib's labelings) and `makeStr.py` (POSCAR writer); pymatgen's
   `MagneticStructureEnumerator` falls back to enumlib too, so there is no

@@ -48,7 +48,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from common.paths import code_root
+from common.paths import code_root, frozen
 
 #: Names of the external codes known to automag.
 CODES = ("enumlib", "vampire", "espins")
@@ -57,13 +57,16 @@ CODES = ("enumlib", "vampire", "espins")
 FILE_NAME = "codes.json"
 
 #: Settings used when no ``codes.json`` exists (historical behaviour: the
-#: executables are expected on ``PATH``).
+#: executables are expected on ``PATH``).  ``python`` stays empty: a ``.py``
+#: program of an external code runs with the interpreter that runs automag
+#: (``sys.executable``, or the executable itself with ``--run-helper`` in a
+#: frozen build), which is the only one guaranteed to have numpy/pymatgen.
 DEFAULT_ENTRIES = {
     "enumlib": {
         "available": True,
         "enum": "enum.x",
         "makestr": "makeStr.py",
-        "python": "python",
+        "python": "",
         "pre_command": "",
         "post_command": "",
     },
@@ -233,13 +236,22 @@ def _executable(entry, key, override):
     backslashes of a Windows path (``D:\\a\\enum.x`` -> ``D:aenum.x``), so only
     command lines with arguments go through the splitter (and on Windows with
     ``posix=False``, which keeps ``\\`` literal).
+
+    A ``.py`` program without a configured interpreter (``makeStr.py`` of
+    enumlib) runs with the interpreter that runs automag itself: in a frozen
+    build that is the executable with ``--run-helper``, so the registry does not
+    depend on a Python installation of the machine that produced the bundle.
     """
     exe = str(override if override is not None else (entry.get(key) or "")).strip()
     if not exe:
         raise ValueError(f"No '{key}' configured for this external code.")
     interpreter = str(entry.get("python") or "").strip()
-    if interpreter and exe.lower().endswith(".py"):
-        return _command_argv(interpreter) + [exe]
+    if exe.lower().endswith(".py"):
+        if interpreter:
+            return _command_argv(interpreter) + [exe]
+        if frozen():
+            return [sys.executable, "--run-helper", exe]
+        return [sys.executable, exe]
     return _command_argv(exe)
 
 
