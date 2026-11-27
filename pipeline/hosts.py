@@ -58,6 +58,7 @@ from __future__ import annotations
 
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 from dataclasses import dataclass, field
@@ -70,6 +71,51 @@ SCHEDULERS = ("slurm", "pbs", "none")
 DEFAULT_AUTOMAG_HOME = "~/automag"
 
 SSH_OPTIONS = ("-o", "BatchMode=yes")
+
+
+def posix_shell() -> str | None:
+    """Executable of a POSIX shell able to run automag's command lines.
+
+    Every command automag builds is a POSIX shell line
+    (``cd ... && export ...``) and every job script starts with ``#!/bin/bash``,
+    so neither runs under ``cmd.exe``: ``export`` is unknown there and the step
+    dies with a bare exit code 1.  On Windows the shell is therefore looked up
+    explicitly - Git for Windows ships ``bash.exe``- and ``AUTOMAG_SHELL``
+    overrides the search.
+    """
+    override = os.environ.get("AUTOMAG_SHELL")
+    if override:
+        candidate = shutil.which(override) or override
+        if os.path.isfile(candidate):
+            return candidate
+        raise HostError(
+            f"AUTOMAG_SHELL points at {override}, which is not an executable.")
+    if os.name != "nt":
+        return "/bin/bash" if os.path.exists("/bin/bash") else None
+    for name in ("bash", "sh"):
+        found = shutil.which(name)
+        if found:
+            return found
+    roots = (os.environ.get("ProgramFiles"), os.environ.get("ProgramW6432"),
+             os.environ.get("ProgramFiles(x86)"))
+    for root in roots:
+        if not root:
+            continue
+        for parts in (("Git", "bin", "bash.exe"),
+                      ("Git", "usr", "bin", "bash.exe")):
+            candidate = os.path.join(root, *parts)
+            if os.path.isfile(candidate):
+                return candidate
+    return None
+
+
+def shell_argv(command):
+    """Argument list running one shell line, or ``None`` for the system shell."""
+    shell = posix_shell()
+    if shell:
+        return [shell, "-c", command]
+    return None
+
 
 
 class HostError(RuntimeError):
@@ -248,13 +294,30 @@ class Host:
             print(f"    [dry-run @{self.name}] {line}")
             return _completed(0, "", "")
         if self.transport == "local":
+            argv = shell_argv(line)
+            if argv is not None:
+                return subprocess.run(
+                    argv, timeout=timeout, check=check,
+                    capture_output=capture, text=True, errors="replace")
             return subprocess.run(
                 line, shell=True, timeout=timeout, check=check,
-                capture_output=capture, text=True,
-                executable="/bin/bash" if os.path.exists("/bin/bash") else None)
+                capture_output=capture, text=True, errors="replace")
         return subprocess.run(
             line, shell=True, timeout=timeout, check=check,
-            capture_output=capture, text=True)
+            capture_output=capture, text=True, errors="replace")
+
+    def script_command(self, script):
+        """Command line that runs one job script with a POSIX shell.
+
+        ``sh <script>`` relies on ``sh`` being on PATH, which it is not on
+        Windows; there the interpreter found by :func:`posix_shell` is used
+        explicitly.
+        """
+        shell = posix_shell()
+        if shell and os.name == "nt":
+            return f"{shlex.quote(shell)} {shlex.quote(str(script))}"
+        return f"sh {shlex.quote(str(script))}"
+
 
     def submit_command(self, script, cwd=None, launcher=None):
         """Scheduler submission line for a job script on this host."""
@@ -340,10 +403,17 @@ class Host:
             return "dry-run"
         if self.transport == "local":
             # A new session keeps the child alive after automag exits.
+            argv = shell_argv(f"( {line} ) {redirect} & echo $!")
+            if argv is None:
+                raise HostError(
+                    f"host '{self.name}': no POSIX shell found - automag's job "
+                    "scripts need bash.  Install Git for Windows (or set "
+                    "AUTOMAG_SHELL to a bash.exe) and rerun.")
             process = subprocess.Popen(
-                ["/bin/bash", "-c", f"( {line} ) {redirect} & echo $!"],
+                argv,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                errors="replace",
                 start_new_session=True)
             try:
                 out, err = process.communicate(timeout=30)

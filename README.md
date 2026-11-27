@@ -588,6 +588,17 @@ optional `max_orderings`.  Both write the same `2_coll/trials_*/` layout
 `postprocess` writes the energy histogram, the table of configurations and
 `..._most_stable_configuration.txt`, which the dependent stages read.
 
+`supercell_size > 1` makes `2_coll` enumerate the supercell (the split settings)
+in addition to the input cell, and the result table is written per calculated
+cell (`CalcFold/Fe4O6_singlepoint_<calc>.txt` *and* `Fe8O12_singlepoint_<calc>.txt`).
+`postprocess` reads every such table, compares the configurations as
+**energy per atom** and writes `..._configurations_stability_ascending.txt` in
+relative meV/atom with the minimum at 0.  The `..._statesNNN.txt` /
+`..._energiesNNN.txt` pair that `monte_carlo` consumes always comes from the
+single winning setting, i.e. from one cell, so the coupling fit stays
+well defined; the winner's geometry is copied from
+`trials_*/settingNNN.vasp`.
+
 ### `relax`
 
 Re-relaxes the most stable configuration (`configuration: "lowest"`, or a
@@ -846,6 +857,58 @@ The Prophet models travel with the bundle (`<bundle>/_internal/models/`), so
 directory at every start.
 
 See [docs/INSTALL.md §5](docs/INSTALL.md) for the full build notes.
+
+### Running the bundle (Windows)
+
+An `--onedir` bundle is **a directory, not a single file**: the executable needs
+the `_internal` tree next to it.  Copy the executable alone and it dies with
+
+```
+[PYI-xxxx:ERROR] Failed to load Python DLL '<dir>\_internal\python312.dll'
+LoadLibrary: the specified module could not be found
+```
+
+because PyInstaller resolves `_internal` relative to the executable.  Either run
+the binary where it was built, with the project directory as the working
+directory, or copy the whole `dist\run_automag-cpu\` folder:
+
+```bat
+cd D:\projects\my_run
+D:\path\to\automag2\dist\run_automag-cpu\run_automag-cpu.exe --wait
+```
+
+The pipeline writes `CalcFold/`, the stage directories and the state file into
+the **working directory**, never next to the binary, so one bundle can serve any
+number of projects.
+
+Two Windows prerequisites:
+
+* **A POSIX shell.** Every command automag builds is a POSIX shell line
+  (`cd ... && export ...`) and every job script starts with `#!/bin/bash`.
+  `cmd.exe` rejects `export`, so the shell is looked up explicitly: `bash`/`sh`
+  on `PATH`, then `%ProgramFiles%\Git\bin\bash.exe`.  `AUTOMAG_SHELL`
+  overrides the search; without Git for Windows the job stops with a clear
+  message.
+* **enumlib for `coll`.** `2_coll` needs `enum.x` (the structures come from
+  enumlib's labelings) and `makeStr.py` (POSCAR writer); pymatgen's
+  `MagneticStructureEnumerator` falls back to enumlib too, so there is no
+  pure-Python substitute.  Compile both and register them in
+  `external/codes.json` with **relative** paths - they resolve against that
+  file's directory, so the same registry works in the checkout and inside the
+  bundle:
+
+  ```json
+  {"enumlib": {"available": true,
+                "enum": "bin/enum.x",
+                "makestr": "bin/makeStr.py",
+                "python": "D:/miniconda3/envs/automag/python.exe"}}
+  ```
+
+  `external/bin/enum.x` builds on Windows with MinGW gfortran (link with
+  `-static`, otherwise the MinGW DLLs must travel with it) and `makeStr.py`
+  needs only numpy.  `tools/build_executable.py` copies `external/codes.json`
+  and `external/bin/` into the bundle.  Without enumlib `2_coll` says so and
+  stops; the other stages are unaffected.
 
 ## Examples and tests
 

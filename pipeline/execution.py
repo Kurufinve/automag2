@@ -270,11 +270,18 @@ def run_inprocess(script_path, work_dir, env=None, argv=None):
 
 def run_sync(host, command, cwd, log=None, timeout=None, env=None):
     """Run ``command`` on ``host`` in the foreground; return ``(rc, out, err)``."""
+    from pipeline.hosts import shell_argv
+
     line = host.wrap(command, cwd=cwd, env=env)
     try:
-        completed = subprocess.run(
-            line, shell=True, text=True, capture_output=True, timeout=timeout,
-            executable="/bin/bash" if os.path.exists("/bin/bash") else None)
+        argv = shell_argv(line) if host.is_local else None
+        if argv is not None:
+            completed = subprocess.run(argv, text=True, errors="replace",
+                                       capture_output=True, timeout=timeout)
+        else:
+            completed = subprocess.run(
+                line, shell=True, text=True, errors="replace",
+                capture_output=True, timeout=timeout)
     except subprocess.TimeoutExpired as error:
         append_log(log, f"TIMEOUT after {timeout}s: {line}")
         return 124, "", str(error)
@@ -303,16 +310,30 @@ def automag_command(host, relative_script):
 # Completion probes
 # ---------------------------------------------------------------------------
 def entry_markers(entry):
-    """Return the list of ``done`` specifications of a manifest entry."""
+    """Return the list of ``done`` specifications of a manifest entry.
+
+    When the job script writes the ``.automag_done`` sentinel (the manifest
+    always appends ``touch <jobdir>/.automag_done`` as its last command), that
+    sentinel is the only authoritative marker: the calculator's own result file
+    (``OUTCAR``, ``results.json``) appears *before* the job appends its line to
+    the stage result table, so accepting it lets postprocessing start on an
+    incomplete table - one configuration is then listed as "reported an error
+    during energy calculation" although it finished.
+    """
     done = entry.get("done") if isinstance(entry, dict) else entry
     if isinstance(done, str):
         return [{"kind": "file", "path": done}]
     if isinstance(done, dict):
-        return [done] if done.get("path") else []
-    if isinstance(done, (list, tuple)):
-        return [item for item in done
-                if isinstance(item, dict) and item.get("path")]
-    return []
+        specs = [done] if done.get("path") else []
+    elif isinstance(done, (list, tuple)):
+        specs = [item for item in done
+                 if isinstance(item, dict) and item.get("path")]
+    else:
+        return []
+    sentinels = [spec for spec in specs
+                 if str(spec.get("path", "")).replace("\\", "/")
+                 .endswith("/.automag_done")]
+    return sentinels or specs
 
 
 def marker_mtime(path):
@@ -565,7 +586,8 @@ class StepJobs:
         command = (self.host.submit_command(script, cwd=job.jobdir,
                                             launcher=launcher)
                    if kind != "process"
-                   else f"cd {shlex.quote(job.jobdir)} && sh {shlex.quote(job.jobscript)}")
+                   else (f"cd {shlex.quote(job.jobdir)} && "
+                         + self.host.script_command(job.jobscript)))
         task_key = self.state.add_task(
             self.step_key, host=self.host.name, kind=kind, workdir=job.jobdir,
             command=command, items=[item["item_key"]], launcher=launcher)
@@ -579,7 +601,7 @@ class StepJobs:
         try:
             if kind == "process":
                 pid = self.host.start_background(
-                    f"sh {shlex.quote(job.jobscript)}", cwd=job.jobdir,
+                    self.host.script_command(job.jobscript), cwd=job.jobdir,
                     log_path=str(log_path(self.work_dir, self.step_key)))
                 external_id = pid
                 if not pid:

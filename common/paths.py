@@ -68,7 +68,11 @@ def helper_command(relative_path, args="") -> str:
     elif frozen():
         command = f'"{sys.executable}" --run-helper {relative_path}'
     else:
-        command = f'python "{code_root() / relative_path}"'
+        # The interpreter running automag, not whatever ``python`` PATH happens
+        # to yield: the job script runs in a fresh shell where a bare ``python``
+        # may be a different environment without torch/pymatgen (this is exactly
+        # what happened in the Windows bundle's source checkout).
+        command = f'"{sys.executable}" "{code_root() / relative_path}"'
     if args:
         command = f"{command} {args}"
     return command

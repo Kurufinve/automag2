@@ -33,6 +33,22 @@ from common.input_loader import apply_stage_input
 
 apply_stage_input(globals())
 
+from common import external
+
+# enumlib is an optional external code, so without it the stage used to die with
+# a bare FileNotFoundError from subprocess.  Neither backend is pure Python -
+# pymatgen's MagneticStructureEnumerator calls EnumlibAdaptor internally - so
+# stop with an explanation instead of switching backends behind the user's back.
+if enumeration_mode == 'enumlib' and external.executable('enumlib', 'enum') is None:
+    raise RuntimeError(
+        "2_coll cannot enumerate the magnetic configurations: enumlib's enum.x "
+        "is not available.\n"
+        f"  configured: {external.tool('enumlib').get('enum')!r}\n"
+        f"  registry:   {external.codes_path()}\n"
+        "  fix: build enumlib ('./build.sh --external'), or put enum.x and "
+        "makeStr.py into external/bin/ and register both in external/codes.json "
+        "- relative paths there resolve against that file's directory.")
+
 
 import subprocess
 import numpy as np

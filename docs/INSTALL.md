@@ -425,9 +425,13 @@ environment: the checkpoints were exported with it and TorchScript recompiles
 (and then needs the original sources) when the version differs.
 
 `build_executable.py` finishes the job: it keeps only `torch_shm_manager` in
-`torch/bin` (-50 MB), strips `torch/lib/*.so` (-95 MB) and copies the `.py`
-sources of torch so `inspect.getsource()` works for torch's config module and
-TorchScript.  Never strip the NumPy/SciPy stack - OpenBLAS and libgfortran stop
+`torch/bin` (-50 MB), replaces PyInstaller's stale `msvcp140.dll` with the newer
+system copy (the bundled one is older than what torch's `c10.dll` needs, so
+`import torch` in the bundle dies with `WinError 1114` until it is refreshed),
+copies `external/codes.json` + `external/bin/` (relative paths inside
+`codes.json` resolve against that file, so enumlib travels with the bundle) and
+copies the `.py` sources of torch so `inspect.getsource()` works for torch's
+config module and TorchScript.  Never strip the NumPy/SciPy stack - OpenBLAS and libgfortran stop
 loading once their ELF alignment is touched.
 
 ### 5.2 A 360 MB binary that can still use Prophet

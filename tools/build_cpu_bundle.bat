@@ -159,11 +159,20 @@ for %%n in (run_automag-cpu run_automag-cpu-extmodels) do (
 )
 
 echo.
-echo Use the small bundle from the project directory you want to run in:
+echo Run it from the project directory, NOT by copying the .exe alone:
+echo an --onedir bundle needs the _internal folder next to the executable.
+echo     cd C:\path\to\project
+echo     "%ROOT%\dist\run_automag-cpu\run_automag-cpu.exe" --wait
+echo.
+echo The small bundle needs PROPHET_MODEL / PROPHET_HEAD:
 echo     set PROPHET_MODEL=C:\path\to\models\prophet-v1-mag.pt
 echo     set PROPHET_HEAD=C:\path\to\models\prophet-v1-mag-head.pt
+echo     cd C:\path\to\project
 echo     "%ROOT%\dist\run_automag-cpu-extmodels\run_automag-cpu-extmodels.exe" --wait
 echo.
+echo 2_coll also needs enumlib: compile enum.x/makeStr.py into external\bin and
+echo register them in external\codes.json (relative paths) - see README
+echo "Running the bundle (Windows)".
 echo Without bundling torch at all, keep the 359 MB bundle and point
 echo AUTOMAG_HELPER_PYTHON at any environment that has torch + prophet_spin.
 popd

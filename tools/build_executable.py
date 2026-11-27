@@ -104,6 +104,10 @@ HIDDEN_IMPORTS = (
     "matplotlib",
     "matplotlib.pyplot",
     "numpy",
+    # stdlib modules needed only by the *stage scripts*, which are bundled as
+    # data and therefore never seen by PyInstaller's import analysis
+    "tarfile",
+    "glob",
 )
 
 #: Packages whose *data files* have to be copied into the bundle.  PyInstaller
@@ -219,6 +223,10 @@ def data_entries(bundle_models=True):
     registry = ROOT / "external" / "codes.json"
     if registry.is_file():
         entries.append((registry, "external"))
+    # The executables a relative codes.json entry points at (enum.x, ...).
+    binaries = ROOT / "external" / "bin"
+    if binaries.is_dir():
+        entries.append((binaries, "external/bin"))
     models = ROOT / "models"
     if not bundle_models:
         print("Models are NOT bundled: set PROPHET_MODEL and PROPHET_HEAD at "
@@ -490,6 +498,74 @@ def ensure_torch_bin(output):
             shutil.copy2(item, target / item.name)
 
 
+MSVC_RUNTIME_DLLS = ("msvcp140.dll", "msvcp140_atomic_wait.dll")
+
+
+def _file_version(path):
+    """``(FileVersionMS, FileVersionLS)`` of a PE file, ``(0, 0)`` when unknown."""
+    import ctypes
+    from ctypes import wintypes
+
+    api = ctypes.windll.version
+    path = str(path)
+    size = api.GetFileVersionInfoSizeW(path, None)
+    if not size:
+        return (0, 0)
+    buffer = ctypes.create_string_buffer(size)
+    if not api.GetFileVersionInfoW(path, 0, size, buffer):
+        return (0, 0)
+    pointer = ctypes.c_void_p()
+    length = wintypes.UINT()
+    if not api.VerQueryValueW(buffer, "\\", ctypes.byref(pointer),
+                              ctypes.byref(length)):
+        return (0, 0)
+
+    class FixedFileInfo(ctypes.Structure):
+        _fields_ = [
+            ("signature", wintypes.DWORD), ("struc_version", wintypes.DWORD),
+            ("file_version_ms", wintypes.DWORD),
+            ("file_version_ls", wintypes.DWORD),
+            ("product_version_ms", wintypes.DWORD),
+            ("product_version_ls", wintypes.DWORD),
+            ("flags_mask", wintypes.DWORD), ("flags", wintypes.DWORD),
+            ("os", wintypes.DWORD), ("type", wintypes.DWORD),
+            ("subtype", wintypes.DWORD), ("date_ms", wintypes.DWORD),
+            ("date_ls", wintypes.DWORD)]
+
+    info = ctypes.cast(pointer, ctypes.POINTER(FixedFileInfo)).contents
+    return (info.file_version_ms, info.file_version_ls)
+
+
+def refresh_msvc_runtime(output):
+    """Put the newer MSVC C++ runtime into the bundle (Windows only).
+
+    PyInstaller collects the ``msvcp140.dll`` that ships with the interpreter
+    (14.26 on a current install), but torch's ``c10.dll`` is built against a
+    newer one.  The bundled copy wins the DLL search, so ``import torch`` dies
+    with ``WinError 1114`` ("DLL initialization routine failed") although the
+    same environment works from source - the shadowed file is the whole
+    difference.  The system32 copy is copied over when it is newer, which keeps
+    the bundle self-contained instead of relying on the system runtime.
+    """
+    if os.name != "nt":
+        return
+    internal = output / "_internal"
+    if not internal.is_dir():
+        return
+    system32 = Path(os.environ.get("SystemRoot") or r"C:\Windows") / "System32"
+    for entry in list(internal.iterdir()):
+        if entry.name.lower() not in MSVC_RUNTIME_DLLS:
+            continue
+        source = system32 / entry.name
+        if not source.is_file():
+            continue
+        old, new = _file_version(entry), _file_version(source)
+        if new <= old:
+            continue
+        shutil.copy2(source, entry)
+        print(f"MSVC runtime: {entry.name} {old} -> {new} (system copy)")
+
+
 def prune_bundle(output):
     """Delete the GPU stack and development files from a onedir bundle."""
     import shutil
@@ -562,22 +638,31 @@ def main(argv=None):
         return result.returncode
 
     output, executable = bundle_paths(args)
+    # ``bundle_paths`` already returns dist/<name>/<name>[.exe] for --onedir and
+    # dist/<name>[.exe] for --onefile, so the launcher hint below is right.
     if args.slim and not args.onefile:
         # The pruned paths are safe for a CPU-only torch as well (there is no
         # nvidia/ or triton/ in such a wheel); torch/bin is restored below.
         prune_bundle(output)
+    if not args.onefile:
+        # Must run before torch is imported at run time, i.e. before the first
+        # start of the bundle, which is why it is a pure post-build step.
+        refresh_msvc_runtime(output)
     if args.prophet and not args.onefile:
         ensure_torch_bin(output)
         prune_torch_bin(output)
         copy_package_sources(output, "torch")
     if args.strip and not args.onefile:
         strip_binaries(output)
-    # --onedir puts the executable inside a directory of the same name, so the
-    # launcher hint must point at <dist>/<name>/<name>, not at the directory.
-    executable = output if args.onefile else output / (args.name + suffix)
     print(f"\nBuilt {output}")
     print(f"Executable: {executable}")
-    print("Copy it wherever you like and run the examples with:")
+    if args.onefile:
+        print("Copy the single file wherever you like and run the examples with:")
+    else:
+        print("Run the executable in place, with the project directory as the "
+              "working directory;")
+        print("copy the WHOLE directory, not the executable alone (it needs "
+              "_internal next to it):")
     print(f"    AUTOMAG_EXE={executable} ./run_pipeline_compiled.sh")
     print(f"    AUTOMAG_EXE={executable} ./run_pipeline_slurm_compiled.sh")
     return 0

@@ -43,6 +43,7 @@ pre/post commands around the executable; :func:`run` executes it with
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -117,15 +118,29 @@ def _file_entries():
 
 
 def registry(overrides=None):
-    """Return the merged settings of every known code."""
+    """Return the merged settings of every known code.
+
+    Relative executables (``"enum": "bin/enum.x"``) are resolved against the
+    directory of ``codes.json``, so the same file works in a checkout
+    (``<automag>/external/bin``) and inside a frozen bundle
+    (``<bundle>/_internal/external/bin``).
+    """
     stored = _file_entries()
     overrides = overrides or {}
+    base = codes_path().parent
     merged = {}
     for name in CODES:
         entry = dict(DEFAULT_ENTRIES[name])
         entry.update(stored.get(name) or {})
         if isinstance(overrides.get(name), dict):
             entry.update(overrides[name])
+        for key in ("command", "enum", "makestr"):
+            value = str(entry.get(key) or "").strip()
+            if not value or os.path.isabs(value):
+                continue
+            candidate = base / value
+            if candidate.exists():
+                entry[key] = str(candidate)
         merged[name] = entry
     return merged
 
@@ -140,6 +155,26 @@ def tool(name, overrides=None):
 def available(name, overrides=None):
     """False when the build step recorded the code as unusable."""
     return bool(tool(name, overrides).get("available", True))
+
+
+def executable(name, key="command", overrides=None):
+    """Path of the configured executable, or ``None`` when it is not there.
+
+    :func:`available` only repeats what the build step recorded, and the
+    built-in entries simply name a program on ``PATH`` (``enum.x``,
+    ``vampire``); the program itself may be absent.  Stages call this before
+    launching a code so that a missing binary produces a clear message (or a
+    documented fallback) instead of a bare ``FileNotFoundError``.
+    """
+    entry = tool(name, overrides)
+    if not entry.get("available", True):
+        return None
+    value = str(entry.get(key) or "").strip()
+    if not value:
+        return None
+    if os.path.isfile(value):
+        return value
+    return shutil.which(value)
 
 
 def command(name, key="command", overrides=None):
@@ -187,14 +222,27 @@ def _bash():
 
 
 def _executable(entry, key, override):
-    """Return the argv prefix for an entry, honouring ``python`` for .py scripts."""
+    """Return the argv prefix for an entry, honouring ``python`` for .py scripts.
+
+    A plain path is passed through untouched: ``shlex.split`` would eat the
+    backslashes of a Windows path (``D:\\a\\enum.x`` -> ``D:aenum.x``), so only
+    command lines with arguments go through the splitter (and on Windows with
+    ``posix=False``, which keeps ``\\`` literal).
+    """
     exe = str(override if override is not None else (entry.get(key) or "")).strip()
     if not exe:
         raise ValueError(f"No '{key}' configured for this external code.")
     interpreter = str(entry.get("python") or "").strip()
     if interpreter and exe.lower().endswith(".py"):
-        return shlex.split(interpreter) + [exe]
-    return shlex.split(exe)
+        return _command_argv(interpreter) + [exe]
+    return _command_argv(exe)
+
+
+def _command_argv(value):
+    """Split a configured command into argv without breaking Windows paths."""
+    if os.path.isfile(value):
+        return [value]
+    return shlex.split(value, posix=(os.name != "nt"))
 
 
 def run(name, key="command", args="", cwd=None, timeout=None, check=True,

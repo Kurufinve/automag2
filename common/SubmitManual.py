@@ -8,6 +8,7 @@ Class which takes care of writing input files for ab initio calculations.
 """
 
 import numpy as np
+import shlex
 
 import json
 from copy import copy
@@ -30,6 +31,17 @@ from calculators import get_calculator
 _SUBMIT_BUFFERS = {}
 #: Number of commands of each script that were already launched.
 _SUBMITTED_COUNTS = {}
+
+
+def _cd_line(directory, *parts):
+    """``cd`` into a job directory with the path quoted.
+
+    An unquoted path breaks the job script as soon as the project directory
+    contains a space (``.../Automag examples/prophet``), which is common on
+    Windows and legal on Linux.
+    """
+    target = "/".join([str(directory)] + [str(part) for part in parts])
+    return f"cd {shlex.quote(target)}\n"
 
 
 def reset_submission_state():
@@ -899,7 +911,7 @@ class SubmitManual(object):
         f.write(self.environment_activate)
         f.write('\n')
         if copy_to_jobdir:
-            f.write(f'cp {path} .\n')
+            f.write(f'cp {shlex.quote(str(path))} .\n')
             f.write(f'python {script} {args}\n')
         else:
             relative = os.path.relpath(str(path), str(code_root()))
@@ -950,7 +962,7 @@ class SubmitManual(object):
 
             f.write('\n')
             f.write('\n')
-            f.write(f'cd {jobdir}/singlepoint \n')
+            f.write(_cd_line(jobdir, 'singlepoint'))
             f.write('\n')
             f.write(self.calculator_command)
             f.write('\n')
@@ -959,12 +971,12 @@ class SubmitManual(object):
 
             if mode == 'singlepoint+recalc':
                 # do recalculation with final magnetic moments
-                f.write(f'cd {jobdir}/recalc\n')
+                f.write(_cd_line(jobdir, 'recalc'))
                 f.write('\n')
                 if frozen():
                     f.write(f'{helper_command("common/write_magmoms_input.py", "vasp")}\n')
                 else:
-                    f.write(f'cp {self.write_magmoms_script_path} .\n')
+                    f.write(f'cp {shlex.quote(str(self.write_magmoms_script_path))} .\n')
                     f.write(self.environment_activate)
                     f.write('\n')
                     if self.calculator == "vasp":
@@ -994,7 +1006,7 @@ class SubmitManual(object):
                     f.write(f"#SBATCH --job-name={self.atoms.get_chemical_formula(mode='metal')}{self.struct_suffix}_{mode}_{self.name}")
                 f.write('\n')
                 f.write('\n')
-                f.write(f'cd {jobdir}/singlepoint\n')
+                f.write(_cd_line(jobdir, 'singlepoint'))
                 f.write('\n')
                 f.write(self.calculator_command)
                 f.write('\n')
@@ -1010,13 +1022,13 @@ class SubmitManual(object):
                 # appending the part to the jobscript
                 with open(f'{job_top_dir}/{jobscript_name}','a') as f:
                     f.write('\n')
-                    f.write(f'cd {pert_dir}/nsc\n')
+                    f.write(_cd_line(pert_dir, 'nsc'))
                     f.write(f'cp ../../singlepoint/WAVECAR . \n')
                     f.write(f'cp ../../singlepoint/CHGCAR . \n')
                     f.write('\n')
                     f.write(self.calculator_command)
                     f.write('\n')
-                    f.write(f'cd {pert_dir}/sc\n')
+                    f.write(_cd_line(pert_dir, 'sc'))
                     f.write(f'cp ../../singlepoint/WAVECAR . \n')
                     f.write('\n')
                     f.write(self.calculator_command)
@@ -1025,11 +1037,11 @@ class SubmitManual(object):
             if write_output:
             # os.system(f'cp {self.write_charges_script_path} {state_dir_pert}')
                 with open(f'{job_top_dir}/{jobscript_name}','a') as f:
-                    f.write(f'cd {job_top_dir}\n')
+                    f.write(_cd_line(job_top_dir))
                     if frozen():
                         f.write(f'{helper_command("common/write_charges.py", f"{self.dummy_position} {self.calculator}")}\n')
                     else:
-                        f.write(f'cp {self.write_charges_script_path} .\n')
+                        f.write(f'cp {shlex.quote(str(self.write_charges_script_path))} .\n')
                         f.write(self.environment_activate)
                         f.write('\n')
                         # if self.calculator == "vasp":
@@ -1041,7 +1053,7 @@ class SubmitManual(object):
         elif mode == 'encut' or mode == 'kgrid':
             # add the lines to the jobscript
             with open(f'{self.conv_value_dir}/{jobscript_name}','a') as f:
-                f.write(f'cd {jobdir}/singlepoint\n')
+                f.write(_cd_line(jobdir, 'singlepoint'))
                 f.write(self.calculator_command)
                 f.write('\n')
                 if self.interface.name == 'vasp':
@@ -1087,7 +1099,7 @@ class SubmitManual(object):
 
             f.write('\n')
             f.write('\n')
-            f.write(f'cd {jobdir}/singlepoint \n')
+            f.write(_cd_line(jobdir, 'singlepoint'))
             f.write('\n')
             # the reference (z) calculation may still be running when this job
             # starts (e.g. when every job is submitted at once), so wait for it
@@ -1097,8 +1109,8 @@ class SubmitManual(object):
             # do NOT use z/singlepoint/IBZKPT here - for a non-collinear run VASP
             # rewrites IBZKPT with the expanded full mesh (512 instead of 260),
             # which is incompatible with the reference energy and WAVECAR.
-            f.write(f'cp {jobdir_prev}/KPOINTS ./KPOINTS \n')
-            f.write(f'cp {jobdir_prev}/CHGCAR ./CHGCAR \n')
+            f.write(f'cp {shlex.quote(str(jobdir_prev) + "/KPOINTS")} ./KPOINTS \n')
+            f.write(f'cp {shlex.quote(str(jobdir_prev) + "/CHGCAR")} ./CHGCAR \n')
             f.write(f'rm -f WAVECAR \n')
             f.write(f'ln -s {jobdir_prev}/WAVECAR ./WAVECAR \n')
             f.write('\n')
@@ -1138,13 +1150,13 @@ class SubmitManual(object):
 
             f.write('\n')
             f.write('\n')
-            f.write(f'rm -f {jobdir}/singlepoint/z_done\n')
-            f.write(f'cd {jobdir}/collinear/singlepoint \n')
+            f.write(f'rm -f {shlex.quote(str(jobdir) + "/singlepoint/z_done")}\n')
+            f.write(_cd_line(jobdir, 'collinear', 'singlepoint'))
             f.write('\n')
             f.write(self.calculator_command)
             f.write('\n')
             f.write('\n')
-            f.write(f'cd {jobdir}/singlepoint \n')
+            f.write(_cd_line(jobdir, 'singlepoint'))
             # Use the collinear k-point list (IBZKPT) for the non-collinear
             # runs, exactly as MAE.py does.  The collinear run exploits
             # time-reversal symmetry (half of the mesh), while a
@@ -1223,7 +1235,7 @@ class SubmitManual(object):
         # calculation is finished" marker for every calculator.
         sentinel = os.path.join(jobdir, '.automag_done')
         with open(jobscript, 'a') as handle:
-            handle.write(f'touch {sentinel}\n')
+            handle.write(f'touch {shlex.quote(sentinel)}\n')
         entry = {
             'jobdir': jobdir,
             'jobscript': jobscript_name,

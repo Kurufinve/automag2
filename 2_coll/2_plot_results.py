@@ -26,6 +26,8 @@ apply_stage_input(globals())
 
 import json
 import shutil
+import glob
+import tarfile
 import numpy as np
 import matplotlib.pyplot as plt
 
@@ -33,6 +35,61 @@ from copy import copy
 from ase.io import read
 from pymatgen.core.structure import Structure
 from pymatgen.symmetry.analyzer import SpacegroupAnalyzer
+
+
+def _element_counts(formula):
+    """Element -> count of a formula string (``Fe8O12`` -> ``{'Fe': 8, 'O': 12}``)."""
+    import re
+
+    counts = {}
+    for element, number in re.findall(r"([A-Z][a-z]?)(\d*)", formula):
+        if not element:
+            continue
+        counts[element] = counts.get(element, 0) + (int(number) if number else 1)
+    return counts
+
+
+def _reduced(formula):
+    """Element counts reduced to the smallest integers (``Fe8O12`` -> ``Fe2O3``)."""
+    from math import gcd
+
+    counts = _element_counts(formula.replace(" ", ""))
+    if not counts:
+        return {}
+    divisor = 0
+    for value in counts.values():
+        divisor = gcd(divisor, value)
+    divisor = divisor or 1
+    return {element: value // divisor for element, value in counts.items()}
+
+
+def result_tables(calcfold, structure, struct_suffix, calculator):
+    """All result tables of the stage, one per calculated cell.
+
+    ``2_coll`` enumerates the input cell *and*, when ``supercell_size > 1``,
+    the supercell; ``common/write_output_ase.py`` names each table after the
+    formula of the cell it wrote, so one run leaves
+    ``Fe4O6_singlepoint_<calc>.txt`` *and* ``Fe8O12_singlepoint_<calc>.txt``.
+    Reading a single hard-coded name silently dropped the supercell half of the
+    run and the setting loop below then died on an empty energy list
+    (``min() iterable argument is empty``).
+    """
+    suffix = f"_singlepoint_{calculator}.txt"
+    target = _reduced(structure.formula)
+    selected = []
+    if not os.path.isdir(calcfold):
+        return selected
+    for name in sorted(os.listdir(calcfold)):
+        if not name.endswith(suffix):
+            continue
+        formula = name[:-len(suffix)]
+        if struct_suffix and formula.endswith(struct_suffix):
+            formula = formula[:-len(struct_suffix)]
+        if _reduced(formula) != target:
+            continue
+        selected.append(os.path.join(calcfold, name))
+    return selected
+
 
 
 def better_sort(state):
@@ -66,10 +123,11 @@ multiplicities = np.array([len(item) for item in symmetrized_structure.equivalen
 
 # path to results file with data
 calcfold = os.path.join(os.environ.get('AUTOMAG_PATH'), 'CalcFold')
-# output_file = os.path.join(calcfold, f"{atoms.get_chemical_formula(mode='metal', empirical=True)}_singlepoint.txt")
-output_file = os.path.join(calcfold, f"{atoms.get_chemical_formula(mode='metal')}{struct_suffix}_singlepoint_{calculator}.txt")
-
-print(f'Reading energies and mamgoms from file {output_file}')
+output_files = result_tables(calcfold, structure, struct_suffix, calculator)
+if not output_files:
+    raise IOError(
+        f"No '*_singlepoint_{calculator}.txt' table for {structure.formula}"
+        f"{struct_suffix} in {calcfold}: the calculations did not finish?")
 
 trials_path = f"trials"
 
@@ -88,15 +146,17 @@ if not os.path.isdir(trials_path):
         if not os.path.isdir(trials_path):
             raise IOError(f"No {formula_calculator_template}/trials_{structure.formula.replace(' ','')}{struct_suffix} folder found.")
 
-# read lines
+# read lines - one table per calculated cell (input cell and supercells)
 lines, maginfos, presents = [], [], []
-with open(output_file, 'rt') as f:
-    for line in f:
-        if line[0] != ' ':
-            presents.append(line.split()[0])
-            lines.append(line)
-        else:
-            maginfos.append(line)
+for output_file in output_files:
+    print(f'Reading energies and mamgoms from file {output_file}')
+    with open(output_file, 'rt') as f:
+        for line in f:
+            if line[0] != ' ':
+                presents.append(line.split()[0])
+                lines.append(line)
+            else:
+                maginfos.append(line)
 
 data = {}
 setting = 1
@@ -127,9 +187,15 @@ for line, maginfo in zip(lines, maginfos):
     values = line.split()
     init_state = values[0]
 
+    if init_state not in data:
+        # a result without a configuration line in trials_* - nothing to plot
+        if init_state not in not_found:
+            not_found.append(init_state)
+        continue
+
     if values[-4].split('=')[1] == 'NONCONVERGED':
         not_converged.append(init_state)
-        del data[init_state]
+        data.pop(init_state, None)
     else:
         initial, final = maginfo.split('final_magmoms=')
         initial = initial[initial.index('[') + 1:initial.index(']')]
@@ -197,12 +263,19 @@ while setting < max_setting:
         if init_state != 'nm' and value['setting'] == setting and value['kept_magmoms']:
             current_states.append(np.sign(value['init_spins']).tolist())
             current_energies.append(value['energy'])
-    if min(current_energies) < final_min:
+    # a setting can be empty: its configurations may have failed to converge,
+    # lost their moments, or belong to a cell whose table was not written
+    if current_energies and min(current_energies) < final_min:
         final_setting = setting
         final_states = current_states
         final_energies = current_energies
         final_min = min(current_energies)
     setting += 1
+
+if not final_energies:
+    raise RuntimeError(
+        "2_coll found no usable configuration: every setting is either empty, "
+        "non-converged or lost its magnetic moments (see the messages above).")
 
 # filter out configurations containing NM states
 tc_states = []
@@ -289,8 +362,12 @@ with open(f'{formula_calculator_template}_most_stable_configuration.txt','w') as
     f.write(bar_labels[np.argmin(energies)])
 
 with open(f'{formula_calculator_template}_configurations_stability_ascending.txt','w') as f:
-    for i in np.argsort(energies):
-        f.write(f'{bar_labels[i]} {energies[i]}\n')
+    # ``energies`` above are shifted for the plot (min -> 0.1*max); the table
+    # must keep the physical scale: relative energy per atom, minimum = 0.
+    raw = np.array([data[label]['energy'] for label in bar_labels]) * 1000
+    relative = raw - raw.min()
+    for i in np.argsort(relative):
+        f.write(f'{bar_labels[i]} {relative[i]}\n')
 
 
 
@@ -299,19 +376,24 @@ if np.logical_not(kept_magmoms[np.argmin(energies)]):
           'significantly differ.')
 
 
-# moving files and figures into a separate folder
-os.system(f"mkdir {formula_calculator_template}")
-os.system(f"cp -f input.py {formula_calculator_template}/input_{calculator}.py")
-os.system(f"mv -f {formula_calculator_template}_stability*.png {formula_calculator_template}")
-try:
-    os.system(f"mv -f trials_{structure.formula.replace(' ','')} {formula_calculator_template}")
-except:
-    pass
-os.system(f"mv -f {formula_calculator_template}_setting*.vasp {formula_calculator_template}")
-os.system(f"mv -f {formula_calculator_template}_energies*.txt {formula_calculator_template}")
-os.system(f"mv -f {formula_calculator_template}_states*.txt {formula_calculator_template}")
-os.system(f"mv -f {formula_calculator_template}_most_stable_configuration.txt {formula_calculator_template}")
-os.system(f"mv -f {formula_calculator_template}_configurations_stability_ascending.txt {formula_calculator_template}")
+# moving files and figures into a separate folder.  shutil instead of
+# os.system("cp/mv/mkdir"): those are shell builtins/programs that do not exist
+# in cmd.exe, so the files silently stayed in place on Windows.
+result_dir = formula_calculator_template
+os.makedirs(result_dir, exist_ok=True)
+shutil.copy2('input.py', os.path.join(result_dir, f'input_{calculator}.py'))
+for pattern in (f"{formula_calculator_template}_stability*.png",
+                f"{formula_calculator_template}_setting*.vasp",
+                f"{formula_calculator_template}_energies*.txt",
+                f"{formula_calculator_template}_states*.txt",
+                f"{formula_calculator_template}_most_stable_configuration.txt",
+                f"{formula_calculator_template}_configurations_stability_ascending.txt"):
+    for path in sorted(glob.glob(pattern)):
+        shutil.move(path, os.path.join(result_dir, os.path.basename(path)))
+trials_own = f"trials_{structure.formula.replace(' ','')}"
+if os.path.isdir(trials_own):
+    shutil.move(trials_own, os.path.join(result_dir, os.path.basename(trials_own)))
 
-# acrhiving the folder
-os.system(f"tar -zcvf {formula_calculator_template}.tar.gz {formula_calculator_template}")
+# archiving the folder
+with tarfile.open(f"{formula_calculator_template}.tar.gz", "w:gz") as archive:
+    archive.add(result_dir)
