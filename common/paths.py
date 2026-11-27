@@ -73,6 +73,12 @@ def posix_shell() -> str | None:
         return candidate
     if os.name != "nt":
         return "/bin/bash" if os.path.exists("/bin/bash") else None
+    bundled = code_root() / "external" / "shell" / "usr" / "bin" / "bash.exe"
+    if bundled.is_file():
+        # A Windows bundle ships its own MSYS bash: the same shell everywhere,
+        # no Git for Windows needed on the target machine and no chance of
+        # picking up the WSL launcher from System32.
+        return str(bundled)
     candidates = []
     for name in ("bash", "sh"):
         found = shutil.which(name)

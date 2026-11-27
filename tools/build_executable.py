@@ -294,6 +294,30 @@ def write_patched_sources(destination):
     return entries
 
 
+def stage_shell(args):
+    """Bundle a portable MSYS shell (Windows only); return its directory.
+
+    ``common.paths.posix_shell`` looks for ``<code root>/external/shell/usr/bin/
+    bash.exe`` before it searches PATH, so a one-file build runs its job scripts
+    with the shell that travelled inside it: no Git for Windows on the target
+    machine, and never the WSL launcher from System32.
+    """
+    if os.name != "nt" or not args.shell:
+        return None
+    try:
+        import bundle_shell
+    except ImportError:
+        print("WARNING: tools/bundle_shell.py is not importable, "
+              "the bundle will use the system bash")
+        return None
+    try:
+        source = bundle_shell.find_source(args.shell_source)
+    except SystemExit as error:
+        print(f"WARNING: {error}")
+        return None
+    return bundle_shell.stage(source, ROOT / "build" / "shell")
+
+
 def build_command(args):
     command = [
         sys.executable, "-m", "PyInstaller",
@@ -368,6 +392,11 @@ def build_command(args):
                 staged = package_source_dir("torch", ROOT / "build" / "stage")
                 if staged is not None:
                     command += ["--add-data", f"{staged}{os.pathsep}torch"]
+
+    shell_stage = stage_shell(args)
+    if shell_stage is not None:
+        command += ["--add-data",
+                    f"{shell_stage}{os.pathsep}external/shell"]
 
     command.append(str(ROOT / "run_automag.py"))
     return command
@@ -632,6 +661,14 @@ def main(argv=None):
                               "(default): nvidia/, triton/, libtorch_cuda, "
                               "llvmlite, torch/include, ...  "
                               "--no-slim keeps them, needed for device=cuda"))
+    parser.add_argument("--shell", action=argparse.BooleanOptionalAction,
+                        default=True,
+                        help=("bundle a portable MSYS bash + coreutils "
+                              "(Windows, default) so the job scripts run "
+                              "without Git for Windows on the target machine"))
+    parser.add_argument("--shell-source", dest="shell_source", default=None,
+                        help=("Git for Windows / MSYS2 root to copy the shell "
+                              "from (default: auto-detect)"))
     parser.add_argument("--prophet", action=argparse.BooleanOptionalAction,
                         default=True,
                         help=("bundle the prophet_spin calculator with its "

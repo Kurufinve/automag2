@@ -839,7 +839,7 @@ in whether the Prophet checkpoints are shipped inside:
 | `--onedir --name run_automag` | 5.7 GB | CUDA torch, checkpoints inside |
 | `--onedir --name run_automag-extmodels --no-models` | 5.4 GB | CUDA torch inside, checkpoints outside |
 | `--onedir --name run_automag-noprophet --no-prophet --no-models` | 359 MB | absent from the bundle; `AUTOMAG_HELPER_PYTHON` runs it externally |
-| `--name run_automag-cpu-onefile` (single file) | **546 MB** | CPU torch **and** checkpoints inside, one portable executable |
+| `--name run_automag-cpu-onefile` (single file) | **554 MB** | CPU torch, checkpoints, enumlib **and** an MSYS bash inside - one portable executable |
 
 The CUDA wheels carry ~3 GB of GPU libraries that a CPU-only machine never
 touches.  Building from a **CPU wheel of the same torch version** keeps the
@@ -958,6 +958,18 @@ Two Windows prerequisites:
   `/mnt/<letter>`, so `cd 'D:\project'` fails there.  If only that launcher is
   present automag stops with a message telling you to install Git for Windows
   or to set `AUTOMAG_SHELL`.
+
+* **The shell travels with the bundle.** `tools/build_executable.py` stages a
+  minimal MSYS tree (bash + `touch/rm/cp/mv/mkdir/chmod/sed/grep/…` + the
+  five `msys-*.dll` they need, **10.9 MiB** / 27 programs; Git for Windows
+  2.37.3 on this machine) from the local Git
+  for Windows or MSYS2 installation into `<bundle>/external/shell/` and
+  `posix_shell()` prefers it over anything on the machine.  A one-file build
+  therefore runs its job scripts on a PC without Git, without WSL games and
+  with exactly the shell it was tested with.  `--shell-source <root>` chooses
+  the installation to copy from, `--no-shell` leaves it out (the machine's
+  bash is used).  Those binaries are GPL/GPLv2: whoever redistributes such a
+  bundle has to ship their sources or a written offer alongside it.
 * **enumlib for `coll`.** `2_coll` needs `enum.x` (the structures come from
   enumlib's labelings) and `makeStr.py` (POSCAR writer); pymatgen's
   `MagneticStructureEnumerator` falls back to enumlib too, so there is no
