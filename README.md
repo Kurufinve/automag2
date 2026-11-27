@@ -884,9 +884,10 @@ Two differences from the directory bundle matter:
 * **Start-up cost.** PyInstaller unpacks the archive into `%TEMP%` at every
   start (measured on this machine: **~55 s** per process for the 546 MB file),
   and every calculation helper (`--run-helper`) is a separate process that
-  unpacks again - one `coll` configuration costs about three such starts.  Use
-  the directory bundle (`tools\build_cpu_bundle.bat`) for long production runs
-  and the single file to hand the program to someone else;
+  unpacks again: one `coll` configuration costs **~61 s** wall time, the whole
+  5-configuration `examples/prophet` took **6 min 48 s** (directory bundle:
+  ~5 min).  Use the directory bundle (`tools\build_cpu_bundle.bat`) for long
+  production runs and the single file to hand the program to someone else;
   `AUTOMAG_HELPER_PYTHON` lets a machine with its own Python + torch skip the
   helper unpacking entirely.
 * **Overrides next to the executable.** An `external/codes.json` next to the
