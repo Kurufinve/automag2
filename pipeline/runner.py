@@ -438,7 +438,12 @@ class PipelineRunner:
     def run_instance(self, inst, env):
         stage = STAGES[inst.stage]
         selection = inst.config.get("steps", self.steps)
-        scripts = stage.resolve_steps(selection)
+        # A bare invocation (`run_automag input_automag.py`, no --wait/--once)
+        # keeps no state to resume from, so it runs *every* phase of the stage,
+        # the analysis included.  With the default (submit only) a user watched
+        # 36 calculations finish and then found no plot and no energies file,
+        # with nothing in the output saying why.
+        scripts = stage.resolve_steps(selection, full=selection is None)
         inst.work_dir.mkdir(parents=True, exist_ok=True)
 
         print(f"\n=== Instance '{inst.id}' "

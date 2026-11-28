@@ -197,10 +197,16 @@ Results are written next to `input_automag.py`: the stage directories
 `CalcFold/`, `geometries/` and `automag_state.sqlite`.  The automag checkout is
 never written to.
 
-Without `--wait` (or `--once` / `--daemon`) the command runs **one pass** over
-the phases that are ready and stops, keeping no state - it is not a finished
-pipeline ("the calculation ran but there are no plots").  The launchers in
-`examples/*/` always pass `--wait` or `--once`.
+Without `--wait` (or `--once` / `--daemon`) the command runs **one pass of the
+whole stage** - `1_submit.py` *and* the analysis (`2_plot_results.py`) - and
+stops.  It keeps **no state**: `automag_state.sqlite` is written only by
+`--wait`, `--once` and `--daemon`, which are the modes that resume a pipeline
+and remember which jobs were already started.  A bare run therefore neither
+waits for externally submitted DFT jobs nor can be resumed - use
+`--wait` (one command, waits for everything) or `--once` (one pass, records
+what it started, run it again to continue); the launchers in `examples/*/`
+do exactly that.  To redo only the analysis of a finished run:
+`run_automag input_automag.py --steps postprocess`.
 
 ### No input file at all
 
