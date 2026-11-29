@@ -38,6 +38,7 @@ predicted moments::
 
 import json
 import os
+import sys
 
 import numpy as np
 from ase.io import read, write
@@ -70,8 +71,23 @@ class ProphetSpinInterface(CalculatorInterface):
                            else [float(item) for item in moments])
         with open(os.path.join(directory, "magmoms.json"), "wt") as handle:
             json.dump(payload_magmoms, handle)
-        model_path = merged.get("model_path") or str(
-            model_file(PROPHET_MODEL_NAME))
+        model_path = merged.get("model_path")
+        head_path = merged.get("head_path")
+        if not model_path:
+            model_path = str(model_file(PROPHET_MODEL_NAME))
+        if not head_path and merged.get("predict_moments"):
+            head_path = str(model_file(PROPHET_HEAD_NAME))
+        # A path inside the PyInstaller bundle must not be written down: the
+        # one-file build unpacks to a temporary directory that disappears with
+        # the process that created it, so a job started from it would be handed
+        # a dead path.  ``None`` makes the helper resolve the model in its own
+        # bundle (common/run_prophet.py).
+        bundle = getattr(sys, "_MEIPASS", None)
+        if bundle:
+            if model_path and str(model_path).startswith(str(bundle)):
+                model_path = None
+            if head_path and str(head_path).startswith(str(bundle)):
+                head_path = None
         payload = {
             "model_path": model_path,
             "device": merged.get("device", "cpu"),
@@ -80,9 +96,7 @@ class ProphetSpinInterface(CalculatorInterface):
             # initial configuration first, then evaluate the energy for the
             # predicted moments (see common/run_prophet.py).
             "predict_moments": bool(merged.get("predict_moments", False)),
-            "head_path": (merged.get("head_path")
-                          or (str(model_file(PROPHET_HEAD_NAME))
-                              if merged.get("predict_moments") else None)),
+            "head_path": head_path,
             "seed_mode": merged.get("seed_mode", "lut"),
             "magnetic_threshold": merged.get("magnetic_threshold", 0.5),
         }

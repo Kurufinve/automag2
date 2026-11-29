@@ -547,6 +547,42 @@ In a frozen process `common.paths.code_root()` is `sys._MEIPASS` and:
   build unpacks to a fresh temp dir.
 `run_automag.py` implements both switches.
 
+### Keeping the one-file build independent of the build machine
+
+A one-file build unpacks to a temporary directory that **disappears with the
+process that created it**.  Three things follow, and each one bit us in a real
+run (all fixed, do not regress them):
+
+1. **Detached jobs must not inherit `_MEIPASS2`.**  The bootloader sets it so
+   children reuse the parent's directory; `--once` exits, the directory is
+   deleted, and the jobs die with `cannot open shared object file:
+   libpython3.12.so` or `FileNotFoundError: .../numpy/_core`.
+   `pipeline/hosts.py::job_environment()` strips `_MEIPASS2`, `_PYI_*` and
+   `PYINSTALLER_RESET_ENVIRONMENT` from the environment of a background job, so
+   every job unpacks its own copy (~50 s for a 626 MB archive).
+2. **Never write a bundle path into a stage input.**  `calculators/prophet.py`
+   turns `model_path`/`head_path` into `None` when they point inside
+   `sys._MEIPASS`; `common/run_prophet.py` then resolves the checkpoint in its
+   own bundle.  A baked absolute path is dead the moment the parent exits.
+3. **External codes travel with their libraries.**  `tools/build_external.py`
+   stages `<prefix>/bin/` (executables + `libgfortran`/`libquadmath`/`libgcc_s`),
+   rewrites the rpath to `$ORIGIN` (`patchelf`; a conda-built binary otherwise
+   keeps `DT_RPATH=/…conda/lib`, which beats `LD_LIBRARY_PATH`) and writes
+   relative entries (`bin/enum.x`) that `common/external.py` resolves against
+   `codes.json`.  `--offline` re-stages an existing installation.
+
+With that, `ldd dist/run_automag-onefile` is glibc-only
+(`libdl`, `libz`, `libpthread`, `libc`, `ld-linux`), and a verified bare-env run
+(`env -i PATH=/usr/bin:/bin`, directory holding only `structure.vasp`) does
+enumeration, five prophet energies, the `CalcFold/*.txt` table and a VAMPIRE
+start with nothing but that one file.
+
+Also: a non-magnetic configuration has zero seed moments, and
+`predict_moments: True` cannot start from them — `common/run_prophet.py` skips
+the prediction in that case and evaluates the zero-moment energy (the default
+plan sets `predict_moments: True`, so this is the `nm` entry of every bootstrap
+run).
+
 ### Monte Carlo temperature scan
 
 `temperature_start` / `temperature_end` / `temperature_step` (and, for ESpinS,

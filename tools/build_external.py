@@ -192,6 +192,115 @@ def build_one(name, recipe, prefix, dry_run=False):
     return entry
 
 
+#: Shared libraries the compiled codes link against.  They come from the
+#: compiler toolchain (gfortran, g++), not from glibc, so a machine that only
+#: runs automag may not have them: they travel next to the executables.
+RUNTIME_LIBRARY_PATTERNS = ("libgfortran.so*", "libquadmath.so*",
+                            "libgcc_s.so*", "libstdc++.so*")
+
+#: Library files that are part of the system and must NOT be shipped.
+SYSTEM_LIBRARY_DIRS = ("/lib64", "/lib", "/usr/lib64", "/usr/lib",
+                       "/lib/x86_64-linux-gnu", "/usr/lib/x86_64-linux-gnu")
+
+
+def linked_libraries(path):
+    """Return the shared libraries ``path`` needs that the system may not have."""
+    if sys.platform != "linux":
+        return []
+    try:
+        result = subprocess.run(["ldd", str(path)], capture_output=True,
+                                text=True, check=False)
+    except OSError:
+        return []
+    found = []
+    for line in result.stdout.splitlines():
+        if "=>" not in line:
+            continue
+        target = line.split("=>", 1)[1].strip().split(" ")[0]
+        if not target or target == "not":
+            continue
+        library = Path(target)
+        if not library.is_file():
+            continue
+        parent = str(library.parent)
+        if any(parent == system or parent.startswith(system + "/")
+               for system in SYSTEM_LIBRARY_DIRS):
+            continue
+        if library.name.startswith(("libc.so", "libm.so", "libdl.so",
+                                    "libpthread.so", "librt.so",
+                                    "ld-linux", "linux-vdso")):
+            continue
+        found.append(library)
+    return found
+
+
+def rewrite_rpath(path):
+    """Make a binary look for its libraries next to itself (``$ORIGIN``).
+
+    A code compiled inside a conda environment carries a DT_RPATH to
+    ``<conda>/lib``; the loader honours it before ``LD_LIBRARY_PATH``, so on a
+    machine without that environment the program dies with "cannot open shared
+    object file".  The staged libraries travel in the same directory, so an
+    ``$ORIGIN`` rpath is all the binary needs.
+    """
+    patchelf = shutil.which("patchelf")
+    if not patchelf or sys.platform != "linux":
+        return
+    try:
+        with open(path, "rb") as handle:
+            if handle.read(4) != b"\x7fELF":
+                return            # a script (makeStr.py) has no rpath
+    except OSError:
+        return
+    result = subprocess.run([patchelf, "--set-rpath", "$ORIGIN", str(path)],
+                            capture_output=True, text=True)
+    if result.returncode != 0:
+        warn(f"cannot rewrite the rpath of {path}: {result.stderr.strip()}")
+
+
+def stage_for_bundle(prefix, entries):
+    """Copy the executables into ``<prefix>/bin`` and record them relatively.
+
+    ``common/external.py`` resolves a relative entry against the directory of
+    ``codes.json``, so ``"bin/enum.x"`` works in the checkout and inside a
+    frozen bundle alike.  Copying the toolchain libraries next to the binaries
+    is what makes the bundle independent of the build machine.
+    """
+    bin_dir = prefix / "bin"
+    staged = 0
+    for name, entry in entries.items():
+        if not isinstance(entry, dict) or not entry.get("available", True):
+            continue
+        keys = ("enum", "makestr") if name == "enumlib" else ("command",)
+        for key in keys:
+            value = str(entry.get(key) or "").strip()
+            if not value:
+                continue          # a bare program name: keep it on PATH
+            source = Path(value)
+            if not source.is_absolute():
+                # Relative to codes.json: the second '--offline' run.
+                source = prefix / source
+            if not source.is_file():
+                continue
+            bin_dir.mkdir(parents=True, exist_ok=True)
+            target = bin_dir / source.name
+            if source.resolve() != target.resolve():
+                shutil.copy2(source, target)
+            target.chmod(0o755)
+            rewrite_rpath(target)
+            for library in linked_libraries(source):
+                copy = bin_dir / library.name
+                if not copy.exists():
+                    shutil.copy2(library, copy)
+                    copy.chmod(0o644)
+            entry[key] = f"bin/{source.name}"
+            staged += 1
+        entry.pop("python", None)
+    if staged:
+        print(f"Staged {staged} executable(s) and their libraries in {bin_dir}")
+    return entries
+
+
 def _unavailable(name, recipe):
     hint = recipe.get("hint")
     message = (f"{name} could not be built, so the corresponding automag step "
@@ -312,6 +421,10 @@ def main(argv=None):
     existing.update(entries)
     existing["generated_by"] = "tools/build_external.py"
     existing["prefix"] = str(prefix)
+    if not args.dry_run:
+        # Also stages the entries kept from a previous codes.json, so
+        # '--offline' turns an existing installation into a portable one.
+        stage_for_bundle(prefix, existing)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(existing, indent=2, sort_keys=True) + "\n")
     print(f"\nWrote {target}")

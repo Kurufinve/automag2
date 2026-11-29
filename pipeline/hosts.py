@@ -91,6 +91,31 @@ def posix_shell() -> str | None:
     return implementation()
 
 
+#: Variables the PyInstaller bootloader uses so that a child process reuses the
+#: directory a one-file executable unpacked.  A *detached* job must not inherit
+#: them: the parent deletes that directory when it exits (``--once`` does), and
+#: the job then dies with "cannot open shared object file: libpython3.12.so".
+#: Without them each job unpacks its own copy, which costs a few seconds of
+#: start-up but keeps a one-file build usable for background calculations.
+_FROZEN_CHILD_VARIABLES = (
+    "_MEIPASS2",
+    "_PYI_ARCHIVE_FILE",
+    "_PYI_APPLICATION_HOME_DIR",
+    "_PYI_PARENT_PROCESS_LEVEL",
+    "_PYI_THIS_IS_PYI_CHILD",
+    "PYINSTALLER_RESET_ENVIRONMENT",
+)
+
+
+def job_environment(extra=None):
+    """Environment for a detached job: ours, minus the frozen-build plumbing."""
+    env = {key: value for key, value in os.environ.items()
+           if key not in _FROZEN_CHILD_VARIABLES}
+    if extra:
+        env.update(extra)
+    return env
+
+
 def shell_argv(command):
     """Argument list running one shell line, or ``None`` for the system shell."""
     from common.paths import shell_argv as implementation
@@ -395,6 +420,7 @@ class Host:
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                 errors="replace",
+                env=job_environment(),
                 start_new_session=True)
             try:
                 out, err = process.communicate(timeout=30)

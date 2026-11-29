@@ -926,6 +926,50 @@ Two differences from the directory bundle matter:
   cannot be slimmed after the fact, so `--no-models` (checkpoints outside) and
   `--no-prophet` (no torch) are the ways to make it smaller.
 
+#### On Linux
+
+The same recipe works:
+
+```bash
+python tools/build_executable.py --name run_automag-onefile   # --onefile is the default
+# -> dist/run_automag-onefile, 626 MB on the build machine
+```
+
+That single file carries the Python stack, CPU torch, both Prophet checkpoints,
+`enumlib` (`enum.x` + `makeStr.py`) and VAMPIRE, **plus the Fortran runtime they
+need** (`libgfortran.so.5`, `libquadmath.so.0`, `libgcc_s.so.1`).  `ldd` on the
+result is what a portable Linux program may depend on:
+
+```
+libdl.so.2  libz.so.1  libpthread.so.0  libc.so.6  ld-linux-x86-64.so.2
+```
+
+No conda, no compiler, no `external/` checkout, no `gfortran` on the target
+machine.  Verified end to end with `env -i PATH=/usr/bin:/bin` in a directory
+that held nothing but `structure.vasp`: the default plan was written, `enumlib`
+enumerated the configurations, five `prophet_spin` energies were computed
+(`fm1 -66.42`, `afm1 -67.05`, `nm -59.64 eV`), `CalcFold/Fe4O6_singlepoint_prophet_spin.txt`
+was produced and the VAMPIRE run started from the bundled binary.
+
+How it stays independent — three things the build does and one it avoids:
+
+* `tools/build_external.py` copies every registered code **and the libraries it
+  links against** into `external/bin/`, rewrites the ELF rpath to `$ORIGIN`
+  (`patchelf`; without it a binary compiled inside conda carries a
+  `DT_RPATH` to the conda prefix that the loader prefers over
+  `LD_LIBRARY_PATH`) and records the entry as `bin/enum.x` in `codes.json`, so
+  the registry resolves inside the bundle instead of pointing at the checkout
+  it was built in.  Re-run `python tools/build_external.py --offline` to make an
+  existing installation portable without recompiling anything;
+* the models are bundled (`--no-models` turns that off) and a model path that
+  points inside the unpacked bundle is **not** written into `params.json`: a
+  job started later resolves the checkpoint in its own copy;
+* a detached job does **not** inherit `_MEIPASS2`, so it unpacks its own copy of
+  the archive instead of using the directory of a parent that will exit and
+  delete it.  This is what makes `--once` work with a one-file build; the price
+  is one unpack (~50 s here) per job, so a directory bundle is still faster for
+  production runs.
+
 ### Running the bundle (Windows)
 
 An `--onedir` bundle is **a directory, not a single file**: the executable needs

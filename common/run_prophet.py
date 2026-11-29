@@ -75,36 +75,44 @@ def main():
 
     predicted = None
     if params.get("predict_moments"):
-        # Step 1: the magnetic-moment head predicts the moments of every atom
-        # from the initial spin configuration written by the stage.
-        from prophet_spin import MagmomPredictor
+        # A non-magnetic configuration has no seed moments to start from (the
+        # head predicts the ordering *from* them), so the prediction is skipped
+        # and the energy of the zero-moment state is evaluated instead.
+        seed = np.asarray(atoms.get_initial_magnetic_moments(), dtype=float)
+        if not np.any(seed):
+            print("prophet_spin: no seed moments (non-magnetic configuration), "
+                  "skipping the moment prediction")
+        else:
+            # Step 1: the magnetic-moment head predicts the moments of every
+            # atom from the initial spin configuration written by the stage.
+            from prophet_spin import MagmomPredictor
 
-        head_path = params.get("head_path")
-        if not head_path:
-            from common.paths import PROPHET_HEAD_NAME, model_file
+            head_path = params.get("head_path")
+            if not head_path:
+                from common.paths import PROPHET_HEAD_NAME, model_file
 
-            head_path = str(model_file(PROPHET_HEAD_NAME))
-        if not head_path:
-            raise ValueError(
-                "predict_moments needs 'head_path' in the stage params, e.g. "
-                "params = {'model_path': ..., 'head_path': ..., "
-                "'predict_moments': True}."
+                head_path = str(model_file(PROPHET_HEAD_NAME))
+            if not head_path:
+                raise ValueError(
+                    "predict_moments needs 'head_path' in the stage params, "
+                    "e.g. params = {'model_path': ..., 'head_path': ..., "
+                    "'predict_moments': True}."
+                )
+            predictor = MagmomPredictor(
+                model_path,
+                head_path=head_path,
+                device=params.get("device", "cpu"),
+                seed_mode=params.get("seed_mode", "lut"),
+                magnetic_threshold=params.get("magnetic_threshold", 0.5),
+                use_kernel=params.get("use_kernel"),
             )
-        predictor = MagmomPredictor(
-            model_path,
-            head_path=head_path,
-            device=params.get("device", "cpu"),
-            seed_mode=params.get("seed_mode", "lut"),
-            magnetic_threshold=params.get("magnetic_threshold", 0.5),
-            use_kernel=params.get("use_kernel"),
-        )
-        atoms.calc = predictor
-        predicted = [float(item) for item in atoms.get_magnetic_moments()]
-        print("prophet_spin predicted moments: "
-              + " ".join(f"{item:.4f}" for item in predicted))
-        # Step 2 evaluates the energy for the predicted moments.
-        atoms.set_initial_magnetic_moments(predicted)
-        atoms.calc = None
+            atoms.calc = predictor
+            predicted = [float(item) for item in atoms.get_magnetic_moments()]
+            print("prophet_spin predicted moments: "
+                  + " ".join(f"{item:.4f}" for item in predicted))
+            # Step 2 evaluates the energy for the predicted moments.
+            atoms.set_initial_magnetic_moments(predicted)
+            atoms.calc = None
 
     calculator = SpinCalculator(
         model_path,

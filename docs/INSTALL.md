@@ -485,6 +485,30 @@ with a warning; the pipeline keeps working and only the step that needs that
 code stops, telling the user what to do.  This is the expected outcome for
 **ESpinS** with gfortran: its `make.sys` is written for Intel Fortran + MKL.
 
+### What the build does to make them portable
+
+A binary compiled inside a conda environment carries a `DT_RPATH` to
+`<conda>/lib`, and the loader prefers that rpath over `LD_LIBRARY_PATH`, so the
+program dies on a machine without that environment.  `tools/build_external.py`
+therefore, for every code it builds or registers:
+
+* copies the executable(s) into `external/bin/` (with `makeStr.py` for enumlib);
+* resolves them with `ldd`, copies the non-system libraries they need
+  (`libgfortran`, `libquadmath`, `libgcc_s`, `libstdc++`) next to them and
+  skips what glibc provides;
+* rewrites the rpath to `$ORIGIN` with `patchelf` (skipped with a warning when
+  `patchelf` is not installed — `common/external.py` then puts the directory on
+  `LD_LIBRARY_PATH` instead);
+* records the entry as `bin/enum.x` in `codes.json`, which
+  `common/external.py` resolves relative to the file, so the same registry
+  works in the checkout (`external/bin`) and inside a frozen bundle
+  (`_internal/external/bin`).
+
+`python tools/build_external.py --offline` re-does only these steps for the
+codes already listed in `codes.json`, so an old installation becomes portable
+without recompiling anything.  This is what lets a one-file build run enumlib
+and VAMPIRE on a machine that has neither a compiler nor conda.
+
 ### Register codes you already have
 
 Nothing is downloaded or compiled; the paths and the commands needed on your

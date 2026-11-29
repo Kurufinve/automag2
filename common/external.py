@@ -255,6 +255,35 @@ def _executable(entry, key, override):
     return _command_argv(exe)
 
 
+def _runtime_env(program):
+    """Environment for an external code, with its bundled libraries visible.
+
+    A portable build ships the toolchain libraries (``libgfortran``,
+    ``libquadmath``, ``libstdc++``) next to the executable, because the machine
+    that runs automag may not have the compiler they came from.  The dynamic
+    loader only looks at ``LD_LIBRARY_PATH`` (there is no rpath to rely on), so
+    the directory of the executable is prepended when it holds such libraries.
+    """
+    if os.name == "nt":
+        return None
+    directory = os.path.dirname(os.path.abspath(str(program)))
+    if not directory or not any(name.startswith("lib") and ".so" in name
+                                for name in _safe_listdir(directory)):
+        return None
+    env = dict(os.environ)
+    current = env.get("LD_LIBRARY_PATH", "")
+    env["LD_LIBRARY_PATH"] = directory + (
+        os.pathsep + current if current else "")
+    return env
+
+
+def _safe_listdir(directory):
+    try:
+        return os.listdir(directory)
+    except OSError:
+        return []
+
+
 def _command_argv(value):
     """Split a configured command into argv without breaking Windows paths."""
     if os.path.isfile(value):
@@ -277,14 +306,16 @@ def run(name, key="command", args="", cwd=None, timeout=None, check=True,
     argv = _executable(entry, key, override) + shlex.split(args)
     exe = " ".join(argv[:len(argv) - len(shlex.split(args))])
 
+    env = _runtime_env(argv[0])
     if not pre and not post:
         print(f"Running {name}: {' '.join(argv)}")
-        return subprocess.run(argv, cwd=cwd, timeout=timeout, check=check)
+        return subprocess.run(argv, cwd=cwd, timeout=timeout, check=check,
+                              env=env)
 
     line = "; ".join(filter(None, [pre, f"{exe} {args}".strip(), post]))
     print(f"Running {name}: {line}")
     return subprocess.run(line, shell=True, cwd=cwd, timeout=timeout,
-                          check=check, executable=_bash())
+                          check=check, executable=_bash(), env=env)
 
 
 def summary(overrides=None):
